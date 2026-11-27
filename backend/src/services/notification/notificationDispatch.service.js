@@ -184,13 +184,14 @@ export const notifyVolunteerAvailabilityChanged = async ({
     idempotencyKeyPrefix = null,
 }) => {
     try {
-        const recipientIds = await findOrgCoordinatorIds(volunteer?.orgId);
+        const resolvedOrgId = volunteer?.orgId?._id || volunteer?.orgId || null;
+        const recipientIds = await findOrgCoordinatorIds(resolvedOrgId);
         if (recipientIds.length === 0) {
             return { createdCount: 0, notifications: [] };
         }
 
         return await createBulkNotifications({
-            orgId: volunteer.orgId,
+            orgId: resolvedOrgId,
             recipientIds,
             actorId,
             type: 'VOLUNTEER_AVAILABILITY_CHANGED',

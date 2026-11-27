@@ -3,11 +3,31 @@ import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import Notification from '../models/Notification.model.js';
 import User from '../models/User.model.js';
+import Volunteer from '../models/Volunteer.model.js';
 
 let ioInstance = null;
 
 export const getUserRoom = (userId) => `user:${userId.toString()}`;
 export const getOrgRoom = (orgId) => `org:${orgId.toString()}`;
+
+const isValidCoordinatePair = (longitude, latitude) =>
+    typeof longitude === 'number' &&
+    typeof latitude === 'number' &&
+    Number.isFinite(longitude) &&
+    Number.isFinite(latitude) &&
+    longitude >= -180 &&
+    longitude <= 180 &&
+    latitude >= -90 &&
+    latitude <= 90;
+
+export const emitToOrgRoom = ({ orgId, event, payload, io = ioInstance }) => {
+    if (!io || !orgId) {
+        return { emitted: false };
+    }
+    const room = getOrgRoom(orgId);
+    io.to(room).emit(event, payload);
+    return { emitted: true, room };
+};
 
 const extractHandshakeToken = (socket) => {
     const authToken = socket.handshake?.auth?.token;
@@ -85,27 +105,7 @@ export const initSocketServer = (httpServer, options = {}) => {
         const user = socket.user;
         const userRoom = getUserRoom(user._id);
 
-        await socket.join(userRoom);
-        for (const orgId of user.orgIds) {
-            if (mongoose.isValidObjectId(orgId)) {
-                await socket.join(getOrgRoom(orgId));
-            }
-        }
-
-        try {
-            const unreadCount = await Notification.countDocuments({
-                recipientId: user._id,
-                orgId: { $in: user.orgIds },
-                isRead: false,
-            });
-            socket.emit('notification:unread-count', { unreadCount });
-        } catch (error) {
-            console.error(
-                `[Socket.IO] Failed to sync unread count for user ${user._id}:`,
-                error.message
-            );
-        }
-
+        // Register socket event handlers synchronously before any async room/count awaits
         // Optional explicit client receipt confirmation (distinct from server emission & read)
         socket.on('notification:ack', async (payload = {}, callback) => {
             try {
@@ -150,9 +150,123 @@ export const initSocketServer = (httpServer, options = {}) => {
             }
         });
 
+        // Authenticated volunteer live geolocation update (GeoJSON Point, org-scoped only, disabled when offline)
+        socket.on('volunteer:location:update', async (payload = {}, callback) => {
+            const respond = (result) => {
+                if (typeof callback === 'function') {
+                    callback(result);
+                }
+            };
+
+            try {
+                if (user.role !== 'volunteer') {
+                    return respond({
+                        ok: false,
+                        code: 'FORBIDDEN',
+                        message: 'Forbidden: only volunteers can stream live location updates',
+                    });
+                }
+
+                let longitude = payload?.longitude;
+                let latitude = payload?.latitude;
+                if (
+                    Array.isArray(payload?.coordinates) &&
+                    payload.coordinates.length === 2
+                ) {
+                    [longitude, latitude] = payload.coordinates;
+                }
+
+                longitude = Number(longitude);
+                latitude = Number(latitude);
+                if (!isValidCoordinatePair(longitude, latitude)) {
+                    return respond({
+                        ok: false,
+                        code: 'INVALID_COORDINATES',
+                        message: 'Invalid coordinates: expected finite longitude (-180..180) and latitude (-90..90)',
+                    });
+                }
+
+                const volunteer = await Volunteer.findOne({ userId: user._id });
+                if (!volunteer) {
+                    return respond({
+                        ok: false,
+                        code: 'NOT_FOUND',
+                        message: 'Volunteer profile not found',
+                    });
+                }
+
+                if (volunteer.availability === 'offline') {
+                    return respond({
+                        ok: false,
+                        code: 'VOLUNTEER_OFFLINE',
+                        message: 'Live location tracking is stopped while volunteer is offline',
+                    });
+                }
+
+                const now = new Date();
+                volunteer.location = {
+                    type: 'Point',
+                    coordinates: [longitude, latitude],
+                };
+                volunteer.locationUpdatedAt = now;
+                await volunteer.save();
+
+                const broadcastPayload = {
+                    volunteerId: volunteer._id.toString(),
+                    name: volunteer.name,
+                    availability: volunteer.availability,
+                    activeAssignmentId: volunteer.activeAssignmentId?.toString() || null,
+                    location: volunteer.location,
+                    locationUpdatedAt: now.toISOString(),
+                };
+
+                io.to(getOrgRoom(volunteer.orgId)).emit(
+                    'volunteer:location:updated',
+                    broadcastPayload
+                );
+
+                return respond({
+                    ok: true,
+                    location: volunteer.location,
+                    locationUpdatedAt: broadcastPayload.locationUpdatedAt,
+                });
+            } catch (error) {
+                console.error(
+                    `[Socket.IO] volunteer:location:update failed for user ${user._id}:`,
+                    error.message
+                );
+                return respond({
+                    ok: false,
+                    code: 'SERVER_ERROR',
+                    message: 'Failed to update volunteer location',
+                });
+            }
+        });
+
         socket.on('disconnect', () => {
             // Rooms are automatically cleaned up by Socket.IO
         });
+
+        await socket.join(userRoom);
+        for (const orgId of user.orgIds) {
+            if (mongoose.isValidObjectId(orgId)) {
+                await socket.join(getOrgRoom(orgId));
+            }
+        }
+
+        try {
+            const unreadCount = await Notification.countDocuments({
+                recipientId: user._id,
+                orgId: { $in: user.orgIds },
+                isRead: false,
+            });
+            socket.emit('notification:unread-count', { unreadCount });
+        } catch (error) {
+            console.error(
+                `[Socket.IO] Failed to sync unread count for user ${user._id}:`,
+                error.message
+            );
+        }
     });
 
     ioInstance = io;

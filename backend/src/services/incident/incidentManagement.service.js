@@ -339,6 +339,8 @@ const formatIncidentDetails = ({
             requiredEquipment: [],
             confidence: 'insufficient_capacity_data',
         },
+        suggestedVolunteerId: doc.suggestedVolunteerId || null,
+        suggestedVolunteers: doc.suggestedVolunteers || [],
         assignmentSummary,
         assignments: formattedAssignments,
         status: doc.status,

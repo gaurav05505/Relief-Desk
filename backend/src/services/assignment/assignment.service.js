@@ -1245,8 +1245,9 @@ export const getAssignmentsForVolunteer = async ({ userId, status = null }) => {
     return Assignment.find(query)
         .populate(
             'incidentId',
-            'type urgency summary locationText location status volunteerRequirement'
+            'type urgency summary locationText location status peopleCount affectedCount volunteerRequirement'
         )
+        .populate('assignedBy', 'name role')
         .sort({ assignedAt: -1 })
         .lean();
 };

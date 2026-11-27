@@ -6,6 +6,43 @@ import emergencyQueue from '../queues/emergency.queue.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.model.js';
 import { createAuditLog } from '../services/audit/auditLog.service.js';
 
+export const getPublicOrgContext = async (req, res) => {
+    try {
+        const rawSlug = typeof req.query?.orgSlug === 'string'
+            ? req.query.orgSlug.trim().toLowerCase()
+            : '';
+
+        const query = rawSlug ? { slug: rawSlug } : {};
+        const org = await Organization.findOne(query)
+            .sort({ createdAt: 1 })
+            .select('name slug region mapCenter')
+            .lean();
+
+        if (!org) {
+            return res.status(404).json({
+                success: false,
+                message: 'Organization not found.',
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            data: {
+                name: org.name,
+                slug: org.slug,
+                region: org.region || null,
+                mapCenter: org.mapCenter || null,
+            },
+        });
+    } catch (error) {
+        console.error('Public org context error:', error.message);
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to load organization context.',
+        });
+    }
+};
+
 export const submitMessage = async (req, res) => {
     try {
         const {
@@ -14,6 +51,8 @@ export const submitMessage = async (req, res) => {
             rawText,
             audioUrl,
             language = 'en',
+            location = null,
+            locationText = null,
         } = req.body || {};
 
         if (!orgSlug || typeof orgSlug !== 'string' || !orgSlug.trim()) {
@@ -87,6 +126,48 @@ export const submitMessage = async (req, res) => {
             });
         }
 
+        let parsedVictimLocation = undefined;
+        if (location !== undefined && location !== null) {
+            let lon;
+            let lat;
+            if (Array.isArray(location.coordinates) && location.coordinates.length === 2) {
+                [lon, lat] = location.coordinates;
+            } else {
+                lon = location.longitude;
+                lat = location.latitude;
+            }
+            if (
+                typeof lon !== 'number' ||
+                typeof lat !== 'number' ||
+                !Number.isFinite(lon) ||
+                !Number.isFinite(lat) ||
+                lon < -180 ||
+                lon > 180 ||
+                lat < -90 ||
+                lat > 90
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid location coordinates.',
+                });
+            }
+            parsedVictimLocation = {
+                type: 'Point',
+                coordinates: [lon, lat],
+            };
+        }
+
+        let cleanLocationText = null;
+        if (locationText !== undefined && locationText !== null) {
+            if (typeof locationText !== 'string' || locationText.trim().length > 300) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid location text.',
+                });
+            }
+            cleanLocationText = locationText.trim() || null;
+        }
+
         const sessionId = crypto.randomBytes(32).toString('hex');
 
         const message = await Message.create({
@@ -96,6 +177,8 @@ export const submitMessage = async (req, res) => {
             rawText: text,
             audioUrl: cleanAudioUrl || null,
             language,
+            ...(parsedVictimLocation ? { victimLocation: parsedVictimLocation } : {}),
+            ...(cleanLocationText ? { locationText: cleanLocationText } : {}),
             status: 'pending',
         });
 

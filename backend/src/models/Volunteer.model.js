@@ -32,7 +32,14 @@ const volunteerSchema = new mongoose.Schema(
       default: [],
     },
 
-    // Per-resource verified operational capacity (null when unverified/unknown)
+    // Volunteer-declared per-resource capacity (self-reported)
+    declaredCapacity: {
+      type: Map,
+      of: Number,
+      default: null,
+    },
+
+    // Per-resource verified operational capacity (coordinator-verified only)
     verifiedCapacity: {
       type: Map,
       of: Number,
@@ -42,6 +49,12 @@ const volunteerSchema = new mongoose.Schema(
     capacityVerifiedAt: {
       type: Date,
       default: null,
+    },
+
+    locationText: {
+      type: String,
+      trim: true,
+      default: '',
     },
 
     location: {

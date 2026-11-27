@@ -35,6 +35,21 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: 'en',
     },
+    victimLocation: {
+      type: {
+        type: String,
+        enum: ['Point'],
+      },
+      coordinates: {
+        type: [Number],
+        default: undefined,
+      },
+    },
+    locationText: {
+      type: String,
+      trim: true,
+      default: null,
+    },
     status: {
       type: String,
       enum: ['pending', 'processing', 'processed', 'failed'],

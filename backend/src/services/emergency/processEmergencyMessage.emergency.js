@@ -69,8 +69,27 @@ export const processEmergencyMessage = async (messageId, deps = {}) => {
 
         const extractedData = await extractFn(claimedMessage.rawText);
 
+        const explicitCoords = claimedMessage.victimLocation?.coordinates;
+        const hasExplicitVictimCoords =
+            Array.isArray(explicitCoords) &&
+            explicitCoords.length === 2 &&
+            typeof explicitCoords[0] === 'number' &&
+            typeof explicitCoords[1] === 'number';
+
+        const locationInput = hasExplicitVictimCoords
+            ? {
+                  ...extractedData.location,
+                  mentioned:
+                      extractedData.location?.mentioned ||
+                      claimedMessage.locationText ||
+                      '',
+                  longitude: explicitCoords[0],
+                  latitude: explicitCoords[1],
+              }
+            : extractedData.location;
+
         const locationResult = await resolveLocationFn({
-            extractedLocation: extractedData.location,
+            extractedLocation: locationInput,
             organization,
         });
 
