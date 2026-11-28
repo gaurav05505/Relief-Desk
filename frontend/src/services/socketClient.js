@@ -1,7 +1,5 @@
 import { io } from 'socket.io-client';
-import { getStoredToken } from './apiClient';
-
-const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || '').replace(/\/$/, '') || undefined;
+import { getStoredToken, SOCKET_URL } from './apiClient';
 
 export const connectCoordinatorSocket = ({
   onNewNotification,

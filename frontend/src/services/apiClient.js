@@ -1,4 +1,13 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+import axios from 'axios';
+
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(
+  /\/$/,
+  '',
+);
+
+export const SOCKET_URL =
+  (import.meta.env.VITE_SOCKET_URL || API_BASE_URL || '').replace(/\/$/, '') ||
+  undefined;
 
 const TOKEN_STORAGE_KEY = 'rd_coordinator_token';
 const ORG_STORAGE_KEY = 'rd_coordinator_org_id';
@@ -64,51 +73,80 @@ export const buildQueryString = (params = {}) => {
   return qs ? `?${qs}` : '';
 };
 
-export const apiRequest = async (path, options = {}) => {
-  const { method = 'GET', body, headers = {}, skipAuth = false } = options;
-  const token = skipAuth ? null : getStoredToken();
-  const orgId = skipAuth ? null : getStoredOrgId();
-
-  const requestHeaders = {
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
     'Content-Type': 'application/json',
-    ...headers,
-  };
+  },
+});
 
-  if (token) {
-    requestHeaders.Authorization = `Bearer ${token}`;
+const hasHeader = (headers, name) => {
+  if (!headers) return false;
+  if (typeof headers.has === 'function') return headers.has(name);
+  const lower = name.toLowerCase();
+  return Object.keys(headers).some((k) => k.toLowerCase() === lower);
+};
+
+const setHeader = (headers, name, value) => {
+  if (typeof headers.set === 'function') {
+    headers.set(name, value);
+  } else {
+    headers[name] = value;
   }
-  if (orgId) {
-    requestHeaders['x-org-id'] = orgId;
+};
+
+apiClient.interceptors.request.use((config) => {
+  if (!config.skipAuth) {
+    config.headers = config.headers || {};
+    const token = getStoredToken();
+    const orgId = getStoredOrgId();
+
+    if (token && !hasHeader(config.headers, 'Authorization')) {
+      setHeader(config.headers, 'Authorization', `Bearer ${token}`);
+    }
+    if (orgId && !hasHeader(config.headers, 'x-org-id')) {
+      setHeader(config.headers, 'x-org-id', orgId);
+    }
   }
 
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers: requestHeaders,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError(
-      'Unable to reach Relief Desk backend server. Check that the API server is running.',
-      0,
-    );
-  }
+  return config;
+});
 
-  let payload = null;
-  const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    payload = await response.json().catch(() => null);
-  }
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (!error?.response) {
+      return Promise.reject(
+        new ApiError(
+          'Unable to reach Relief Desk backend server. Check that the API server is running.',
+          0,
+        ),
+      );
+    }
 
-  if (!response.ok) {
+    const { status, data: payload } = error.response;
     const message =
       payload?.message ||
-      (response.status === 502 || response.status === 504
-        ? 'Backend API server is offline (502). Start the backend on port 5000 (`npm --prefix backend run dev`).'
-        : `Request failed with status ${response.status}`);
-    throw new ApiError(message, response.status, payload?.errors || null, payload);
-  }
+      (status === 502 || status === 504
+        ? 'Backend API server is unavailable. Please verify the backend service is running.'
+        : `Request failed with status ${status}`);
 
-  return payload;
+    return Promise.reject(
+      new ApiError(message, status, payload?.errors || null, payload ?? null),
+    );
+  },
+);
+
+export const apiRequest = async (path, options = {}) => {
+  const { method = 'GET', body, headers = {}, skipAuth = false } = options;
+
+  const response = await apiClient.request({
+    url: path,
+    method,
+    headers,
+    skipAuth,
+    ...(body !== undefined ? { data: body } : {}),
+  });
+
+  return response?.data ?? null;
 };

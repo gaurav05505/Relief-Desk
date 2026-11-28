@@ -1,9 +1,7 @@
 import { io } from 'socket.io-client';
-import { apiRequest, buildQueryString } from './apiClient';
+import { apiRequest, buildQueryString, SOCKET_URL } from './apiClient';
 
 const VOLUNTEER_TOKEN_KEY = 'rd_volunteer_token';
-const SOCKET_URL =
-  (import.meta.env.VITE_SOCKET_URL || '').replace(/\/$/, '') || undefined;
 
 export const getVolunteerToken = () => {
   try {
