@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  Bell,
-  LogOut,
-  Menu,
-  Radio,
-  Settings,
-  ShieldAlert,
-} from 'lucide-react';
+import { Bell, ChevronDown, LogOut, Menu, Radio, Settings, ShieldAlert } from 'lucide-react';
 
 const DashboardHeader = ({
   user,
@@ -16,147 +9,92 @@ const DashboardHeader = ({
   socketStatus = 'disconnected',
   onOpenNotifications,
   onOpenSettings,
+  onOpenDemo,
   onOpenMobileMenu,
   onLogout,
   onSwitchToVictim,
 }) => {
   const orgIds = Array.isArray(user?.orgIds) ? user.orgIds : [];
+  const orgLabel = activeOrgId ? `ORG-${String(activeOrgId).slice(-6).toUpperCase()}` : 'ORG NOT SET';
+  const connectionLabel = socketStatus === 'connected'
+    ? 'LIVE'
+    : socketStatus === 'error'
+      ? 'RECONNECTING…'
+      : 'OFFLINE';
 
   return (
-    <header className="w-full bg-[#111111] text-white shrink-0">
-      <div className="mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between md:grid md:grid-cols-[1fr_auto_1fr] gap-4">
-        {/* Left: Mobile drawer button + Relief Desk brand */}
-        <div className="flex items-center gap-3 min-w-0">
+    <header className="rd-command-header">
+      <div className="rd-command-header-inner">
+        <div className="rd-command-brand">
           <button
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="lg:hidden w-9 h-9 rounded-full bg-[#1C1C1C] text-white flex items-center justify-center hover:bg-[#262626] active:scale-95 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
+            className="rd-icon-button lg:hidden"
           >
             <Menu className="w-[18px] h-[18px]" strokeWidth={1.9} />
           </button>
 
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-full bg-[#1C1C1C] text-[#FF8589] flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm sm:text-[15px] font-medium tracking-tight text-white truncate">
-                  Relief Desk
-                </span>
-                <span
-                  title={`Realtime socket: ${socketStatus}`}
-                  className={`hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                    socketStatus === 'connected'
-                      ? 'bg-[#202020] text-[#FF8589]'
-                      : 'bg-[#1C1C1C] text-[#777777]'
-                  }`}
-                >
-                  <Radio className="w-2.5 h-2.5" aria-hidden="true" />
-                  {socketStatus === 'connected' ? 'Live' : 'Offline'}
-                </span>
-              </div>
-              <p className="text-[11px] text-[#8E8E8E] truncate">
-                Coordinator Operations
-              </p>
-            </div>
+          <span className="rd-shield-mark"><ShieldAlert aria-hidden="true" /></span>
+          <div className="rd-brand-copy">
+            <strong>RELIEF DESK</strong>
+            <span>OPERATIONS COMMAND</span>
           </div>
         </div>
 
-        {/* Center: Organization selector / badge */}
-        <div className="hidden md:flex items-center justify-self-center gap-2 h-8 bg-[#1A1A1A] rounded-full px-3.5 border border-white/[0.06]">
-          <span className="text-[11px] text-[#777777]">Org</span>
+        <div className="rd-org-chip">
+          <span className="rd-mono">{orgLabel}</span>
           {orgIds.length > 1 ? (
             <select
               aria-label="Select active organization"
               value={activeOrgId || ''}
               onChange={(event) => onSelectOrg?.(event.target.value)}
-              className="bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer"
+              className="rd-org-select"
             >
               {orgIds.map((orgId) => (
-                <option key={orgId} value={orgId} className="bg-[#171717] text-white">
+                <option key={orgId} value={orgId}>
                   {String(orgId).slice(-6).toUpperCase()}
                 </option>
               ))}
             </select>
           ) : (
-            <span className="text-xs font-medium text-white">
-              {activeOrgId ? `ORG-${String(activeOrgId).slice(-6).toUpperCase()}` : 'Organization'}
-            </span>
+            <span className="sr-only">Organization {orgLabel}</span>
           )}
         </div>
 
-        {/* Right: Coordinator profile, notifications, settings, logout */}
-        <div className="flex items-center justify-end gap-2.5">
-          {onSwitchToVictim && (
-            <button
-              type="button"
-              onClick={onSwitchToVictim}
-              className="hidden sm:inline-flex items-center h-9 rounded-full bg-[#1C1C1C] px-3.5 text-xs font-medium text-[#C8C8C8] hover:bg-[#262626] hover:text-white transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
-            >
-              Victim View
-            </button>
-          )}
-
+        <div className="rd-command-tools">
+          <span className={`rd-live-state ${socketStatus === 'connected' ? 'is-live' : ''}`} title={`Realtime connection: ${socketStatus}`}>
+            <Radio size={13} aria-hidden="true" /> {connectionLabel}
+          </span>
           <button
             type="button"
             onClick={onOpenNotifications}
             aria-label={`Notifications (${unreadCount} unread)`}
-            className="relative w-9 h-9 rounded-full bg-[#1C1C1C] text-white flex items-center justify-center hover:bg-[#262626] active:scale-95 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
+            className="rd-icon-button relative"
           >
             <Bell className="w-[17px] h-[17px]" strokeWidth={1.9} />
             {unreadCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#FF8589] text-[#171717] text-[10px] font-semibold flex items-center justify-center">
+              <span className="rd-unread-badge">
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Open coordinator settings"
-            className="w-9 h-9 rounded-full bg-[#1C1C1C] text-white flex items-center justify-center hover:bg-[#262626] active:scale-95 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
-          >
-            <Settings className="w-[17px] h-[17px]" strokeWidth={1.9} />
-          </button>
-
-          <div
-            aria-hidden="true"
-            className="hidden sm:block h-5 w-px bg-white/10 mx-0.5"
-          />
-
-          <div className="hidden sm:flex items-center gap-3">
-            <div className="text-right leading-tight">
-              <p className="text-xs font-medium text-white max-w-[130px] truncate">
-                {user?.name || 'Coordinator'}
-              </p>
-              <p className="text-[10px] text-[#8E8E8E] capitalize mt-0.5">
-                {user?.role || 'coordinator'}
-              </p>
+          <details className="rd-profile-menu">
+            <summary className="rd-profile-trigger" aria-label="Open profile menu">
+              <span className="rd-profile-initial">{(user?.name || 'C').slice(0, 1).toUpperCase()}</span>
+              <span className="rd-profile-name">{user?.name || 'Coordinator'}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </summary>
+            <div className="rd-profile-popover">
+              <p>{user?.name || 'Coordinator'}</p>
+              <span>{user?.role || 'coordinator'}</span>
+              <button type="button" onClick={onOpenSettings}><Settings size={15} /> Settings</button>
+              {onOpenDemo && <button type="button" onClick={onOpenDemo}>Demo controls</button>}
+              {onSwitchToVictim && <button type="button" onClick={onSwitchToVictim}>Victim View</button>}
+              <button type="button" onClick={onLogout}><LogOut size={15} /> Sign out</button>
             </div>
-
-            <button
-              type="button"
-              onClick={onLogout}
-              aria-label="Sign out"
-              title="Sign out"
-              className="w-9 h-9 rounded-full bg-[#1C1C1C] text-[#FF8589] flex items-center justify-center hover:bg-[#262626] active:scale-95 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
-            >
-              <LogOut className="w-[17px] h-[17px]" strokeWidth={1.9} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onLogout}
-            aria-label="Sign out"
-            title="Sign out"
-            className="sm:hidden w-9 h-9 rounded-full bg-[#1C1C1C] text-[#FF8589] flex items-center justify-center hover:bg-[#262626] active:scale-95 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
-          >
-            <LogOut className="w-[17px] h-[17px]" strokeWidth={1.9} />
-          </button>
+          </details>
         </div>
       </div>
     </header>

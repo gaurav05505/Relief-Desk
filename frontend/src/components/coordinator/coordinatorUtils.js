@@ -48,27 +48,27 @@ export const REVIEW_STATUS_LABELS = {
 export const URGENCY_STYLES = {
   critical: {
     label: 'Critical',
-    badge: 'bg-[#FF8589] text-[#171717]',
-    dot: 'bg-[#FF8589]',
-    markerColor: '#FF8589',
+    badge: 'bg-[#FF3B2F] text-[#121212]',
+    dot: 'bg-[#FF3B2F]',
+    markerColor: '#FF3B2F',
   },
   high: {
     label: 'High',
-    badge: 'bg-[#2A2020] text-[#FF8589] border border-[#FF8589]/45',
-    dot: 'bg-[#F29452]',
-    markerColor: '#F29452',
+    badge: 'bg-[#2A2020] text-[#FF8A1F] border border-[#FF8A1F]/45',
+    dot: 'bg-[#FF8A1F]',
+    markerColor: '#FF8A1F',
   },
   medium: {
     label: 'Medium',
-    badge: 'bg-[#242424] text-[#E0E0E0]',
-    dot: 'bg-[#E0E0E0]',
-    markerColor: '#E0E0E0',
+    badge: 'bg-[#242424] text-[#F2C230]',
+    dot: 'bg-[#F2C230]',
+    markerColor: '#F2C230',
   },
   low: {
     label: 'Low',
-    badge: 'bg-[#202020] text-[#9A9A9A]',
-    dot: 'bg-[#8E8E8E]',
-    markerColor: '#8E8E8E',
+    badge: 'bg-[#202020] text-[#6BA37F]',
+    dot: 'bg-[#6BA37F]',
+    markerColor: '#6BA37F',
   },
 };
 

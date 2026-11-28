@@ -1,16 +1,14 @@
 import React from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Users,
-} from 'lucide-react';
+import { Activity, CheckCircle2, Clock3, Users } from 'lucide-react';
 
 const OverviewStats = ({
   incidents = [],
   totalIncidentsCount = null,
   knownVolunteers = [],
+  volunteersLoaded = false,
   loading = false,
+  onSelectFilter,
+  onSelectVolunteers,
 }) => {
   const activeCount = incidents.filter((inc) =>
     ['open', 'active', 'awaiting_volunteer', 'dispatched'].includes(inc.status),
@@ -30,40 +28,40 @@ const OverviewStats = ({
   const resolvedCount = incidents.filter((inc) =>
     ['resolved', 'closed'].includes(inc.status),
   ).length;
+  const criticalActiveCount = incidents.filter((inc) =>
+    inc.urgency === 'critical' && ['open', 'active', 'awaiting_volunteer', 'dispatched'].includes(inc.status),
+  ).length;
 
   const stats = [
     {
       id: 'active',
-      label: 'Active Emergencies',
+      label: 'Active',
       value: loading ? '—' : activeCount,
-      hint:
-        typeof totalIncidentsCount === 'number'
-          ? `${totalIncidentsCount} total loaded`
-          : 'Loaded org incidents',
-      icon: AlertTriangle,
-      accent: true,
+      hint: `${typeof totalIncidentsCount === 'number' ? totalIncidentsCount : incidents.length} incidents tracked`,
+      icon: Activity,
+      accent: criticalActiveCount > 0,
+      action: () => onSelectFilter?.('active'),
     },
     {
       id: 'pending',
-      label: 'Pending Verification',
+      label: 'Pending review',
       value: loading ? '—' : pendingVerificationCount,
-      hint: 'Awaiting review or duplicate check',
-      icon: Clock,
+      hint: 'Review or duplicate check required',
+      icon: Clock3,
       accent: pendingVerificationCount > 0,
+      action: () => onSelectFilter?.('pending'),
     },
     {
       id: 'volunteers',
       label: 'Available Volunteers',
       value:
-        loading || knownVolunteers.length === 0
+        loading || !volunteersLoaded
           ? '—'
           : availableVolunteersCount,
-      hint:
-        knownVolunteers.length > 0
-          ? `${knownVolunteers.length} observed in assignments`
-          : 'Requires GET /api/volunteers',
+      hint: volunteersLoaded ? `${knownVolunteers.length} volunteers in this organization` : 'Volunteer data unavailable',
       icon: Users,
       accent: false,
+      action: onSelectVolunteers,
     },
     {
       id: 'resolved',
@@ -72,49 +70,25 @@ const OverviewStats = ({
       hint: 'Resolved or closed incidents',
       icon: CheckCircle2,
       accent: false,
+      action: () => onSelectFilter?.('resolved'),
     },
   ];
 
   return (
-    <section
-      aria-label="Operations overview statistics"
-      className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
-    >
+    <section aria-label="Operations status ribbon" className="rd-status-ribbon">
       {stats.map((stat) => {
         const Icon = stat.icon;
         return (
-          <div
+          <button
             key={stat.id}
-            className="h-full bg-[#171717] rounded-[22px] p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5"
+            type="button"
+            onClick={stat.action}
+            className={`rd-status-cell ${stat.accent ? 'is-accent' : ''}`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="w-8 h-8 rounded-full bg-[#202020] text-white flex items-center justify-center shrink-0">
-                <Icon
-                  className={`w-4 h-4 ${stat.accent ? 'text-[#FF8589]' : 'text-white'}`}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              </span>
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  stat.accent ? 'bg-[#FF8589]' : 'bg-[#555555]'
-                }`}
-                aria-hidden="true"
-              />
-            </div>
-
-            <div>
-              <p className="text-xl sm:text-2xl font-semibold text-white tracking-tight leading-none">
-                {stat.value}
-              </p>
-              <p className="mt-1.5 text-xs font-medium text-[#E0E0E0] leading-snug">
-                {stat.label}
-              </p>
-              <p className="mt-0.5 text-[11px] text-[#777777] truncate">
-                {stat.hint}
-              </p>
-            </div>
-          </div>
+            <span className="rd-status-number">{stat.value}</span>
+            <span className="rd-status-label"><Icon size={13} aria-hidden="true" />{stat.label}</span>
+            <span className="rd-status-hint">{stat.hint}</span>
+          </button>
         );
       })}
     </section>

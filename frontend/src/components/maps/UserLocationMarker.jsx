@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { Circle, Marker, Tooltip } from 'react-leaflet';
 import {
-  createCoralLocationIcon,
   createDestinationPinIcon,
+  createTargetIcon,
+  createVolunteerLocationIcon,
   toLatLng,
 } from './mapIcons';
 
@@ -14,7 +15,7 @@ const UserLocationMarker = ({
 }) => {
   const position = toLatLng(coordinates);
   const icon = useMemo(
-    () => (variant === 'pin' ? createDestinationPinIcon() : createCoralLocationIcon()),
+    () => variant === 'pin' ? createDestinationPinIcon('INCIDENT') : variant === 'volunteer' ? createVolunteerLocationIcon({ label: 'YOU · VOLUNTEER' }) : createTargetIcon({ label: 'YOU' }),
     [variant],
   );
 
@@ -27,10 +28,10 @@ const UserLocationMarker = ({
           center={position}
           radius={accuracy}
           pathOptions={{
-            color: '#FF8589',
+            color: '#FF4B1F',
             weight: 1,
             opacity: 0.35,
-            fillColor: '#FF8589',
+            fillColor: '#FF4B1F',
             fillOpacity: 0.08,
           }}
         />

@@ -1,14 +1,14 @@
 import React, { useMemo } from 'react';
 import { Marker, Tooltip } from 'react-leaflet';
-import { createVolunteerTriangleIcon, toLatLng } from './mapIcons';
+import { createVolunteerLocationIcon, toLatLng } from './mapIcons';
 
-const VolunteerMarker = ({ volunteer }) => {
+const VolunteerMarker = ({ volunteer, arrived = false }) => {
   const position = toLatLng(volunteer?.location?.coordinates);
   const availability = volunteer?.availability || 'available';
 
   const icon = useMemo(
-    () => createVolunteerTriangleIcon({ availability }),
-    [availability],
+    () => createVolunteerLocationIcon({ label: `${volunteer?.name || 'RESPONDER'} · ${volunteer?.equipment || 'ON FOOT'}`, arrived }),
+    [volunteer?.name, volunteer?.equipment, arrived],
   );
 
   if (!position) return null;

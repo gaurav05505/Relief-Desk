@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TrackingHeader from '../../components/victim/TrackingHeader';
 import EmergencyMap from '../../components/victim/EmergencyMap';
 import ConversationTimeline from '../../components/victim/ConversationTimeline';
 import MessageComposer from '../../components/victim/MessageComposer';
+import { haversineDistanceMeters } from '../../components/coordinator/coordinatorUtils';
 
 const formatClockTime = (dateValue = new Date()) => {
   const date = typeof dateValue === 'string' ? new Date(dateValue) : dateValue;
@@ -27,6 +28,67 @@ const buildInitialSummary = (emergencyData) => {
   return 'Emergency help requested';
 };
 
+const cleanVolunteerName = (name) =>
+  typeof name === 'string' && name.trim()
+    ? name.replace(/\s*\(Simulated\)\s*/gi, '').trim()
+    : 'A responder';
+
+const formatHumanVictimMessage = (event, victimCoords = null) => {
+  if (!event) return null;
+  const stage = event.stage;
+  const name = cleanVolunteerName(event.volunteerName);
+  const simNote = event.simulated ? ' (Demo Simulation)' : '';
+  let resolvedEta = typeof event.etaMinutes === 'number' && event.etaMinutes > 0
+    ? event.etaMinutes
+    : null;
+  if (
+    resolvedEta === null &&
+    event.responderLocation &&
+    Array.isArray(victimCoords) &&
+    victimCoords.length === 2
+  ) {
+    const respCoords = [event.responderLocation.longitude, event.responderLocation.latitude];
+    const meters = haversineDistanceMeters(respCoords, victimCoords);
+    if (typeof meters === 'number' && meters > 0) {
+      resolvedEta = Math.max(1, Math.round(meters / 400));
+    }
+  }
+  const hasEta = typeof resolvedEta === 'number' && resolvedEta > 0;
+  const etaPhrase = hasEta
+    ? event.simulated
+      ? ` and should arrive in about ${resolvedEta} min (simulated)`
+      : ` and should be with you in about ${resolvedEta} min`
+    : '';
+
+  switch (stage) {
+    case 'request_received':
+      return "We've received your request and are connecting you with the response team right now.";
+    case 'ai_processing':
+      return 'Understanding your emergency details and checking the closest available responders.';
+    case 'incident_created':
+      return 'Your alert is confirmed and has been sent directly to the coordinator.';
+    case 'coordinator_reviewed':
+      return 'Good news — a coordinator reviewed your request and is arranging help for you.';
+    case 'volunteer_assigned':
+      return `${name} has been matched to help you and is checking your details now.`;
+    case 'assignment_accepted':
+      return `${name} is coming to help you${etaPhrase}. You can see their live location on the map above.`;
+    case 'volunteer_en_route':
+      return event.text
+        ? `${name} is on the way to you${etaPhrase}. You can watch their live location on the map above.`
+        : null;
+    case 'rescue_completed':
+      return `${name} has reached your location and marked the assistance as completed${simNote}. Message us here if you still need help.`;
+    case 'awaiting_fulfillment_verification':
+      return 'Your responder submitted supply details — the coordinator is doing a quick final check.';
+    case 'fulfillment_verified':
+    case 'incident_resolved':
+      return `Everything is confirmed and completed${simNote}. Stay safe — you can still reach out here anytime.`;
+    default:
+      return event.text || null;
+  }
+};
+
 const buildInitialTimeline = (emergencyData) => {
   const createdTime = formatClockTime(emergencyData.createdAt || new Date());
   const items = [
@@ -46,7 +108,9 @@ const buildInitialTimeline = (emergencyData) => {
       sender: 'system',
       senderLabel: 'RD',
       updateType: 'received',
-      text: 'Request staged locally. Connect Relief Desk Socket.IO to receive live coordinator updates.',
+      text: emergencyData.backendSessionId
+        ? "We've received your help request. Stay calm — our team is reviewing it now and finding nearby help."
+        : "We saved your request, but couldn't connect to live dispatch right now. Please check your internet or call local emergency services if urgent.",
       timestamp: createdTime,
     },
   ];
@@ -62,8 +126,13 @@ const EmergencyTrackingPage = ({
   onSocketSubscribe,
 }) => {
   const [timeline, setTimeline] = useState(() => buildInitialTimeline(emergencyData));
+  const [victimLocation, setVictimLocation] = useState(() => emergencyData.coordinates || null);
+  const victimLocationRef = useRef(emergencyData.coordinates || null);
   const [responderLocation, setResponderLocation] = useState(null);
+  const [lastResponderUpdate, setLastResponderUpdate] = useState(null);
+  const [responderArrived, setResponderArrived] = useState(false);
   const [etaMinutes, setEtaMinutes] = useState(null);
+  const [isSimulatedEta, setIsSimulatedEta] = useState(false);
 
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -87,24 +156,49 @@ const EmergencyTrackingPage = ({
   const handleIncomingSystemEvent = useCallback((event) => {
     if (!event) return;
 
+    const nextVictimCoords =
+      event.incidentLocation &&
+      typeof event.incidentLocation.longitude === 'number' &&
+      typeof event.incidentLocation.latitude === 'number'
+        ? [event.incidentLocation.longitude, event.incidentLocation.latitude]
+        : null;
+    if (nextVictimCoords) {
+      if (!victimLocationRef.current) {
+        victimLocationRef.current = nextVictimCoords;
+      }
+      setVictimLocation((prev) => prev || nextVictimCoords);
+    }
     if (event.responderLocation) {
       setResponderLocation(event.responderLocation);
+      setLastResponderUpdate(Date.now());
+    }
+    if (event.responderStatus === 'arrived' || ['volunteer_arrived', 'rescue_completed', 'incident_resolved'].includes(event.stage)) {
+      setResponderArrived(true);
     }
     if (typeof event.etaMinutes === 'number') {
       setEtaMinutes(event.etaMinutes);
+      if (event.simulated) setIsSimulatedEta(true);
     }
-    if (event.text) {
-      setTimeline((prev) => [
-        ...prev,
-        {
-          id: event.id || `system-${Date.now()}`,
-          sender: 'system',
-          senderLabel: event.senderLabel || 'RD',
-          updateType: event.type || 'coordinator_message',
-          text: event.text,
-          timestamp: formatClockTime(event.timestamp || new Date()),
-        },
-      ]);
+    const displayText = formatHumanVictimMessage(
+      event,
+      victimLocationRef.current || nextVictimCoords,
+    );
+    if (displayText) {
+      const nextId = event.id || `system-${Date.now()}`;
+      setTimeline((prev) => {
+        if (prev.some((item) => item.id === nextId)) return prev;
+        return [
+          ...prev,
+          {
+            id: nextId,
+            sender: 'system',
+            senderLabel: event.senderLabel || 'RD',
+            updateType: event.type || 'coordinator_message',
+            text: displayText,
+            timestamp: formatClockTime(event.timestamp || new Date()),
+          },
+        ];
+      });
     }
   }, []);
 
@@ -143,40 +237,67 @@ const EmergencyTrackingPage = ({
     if (!trimmedText && !activeVoice) return;
 
     setIsSending(true);
+    const promptText =
+      trimmedText ||
+      (activeVoice
+        ? `Victim sent a ${activeVoice.durationSeconds}s voice message.`
+        : '');
+
+    const history = timeline
+      .filter((item) => item?.text)
+      .slice(-6)
+      .map((item) => ({
+        role: item.sender === 'victim' ? 'user' : 'assistant',
+        content: item.text,
+      }));
+
+    setTimeline((prev) => [
+      ...prev,
+      {
+        id: `victim-${Date.now()}`,
+        sender: 'victim',
+        isInitial: false,
+        text: trimmedText,
+        voiceMessage: activeVoice,
+        locationText: gpsAttached ? emergencyData.locationText : null,
+        timestamp: formatClockTime(),
+      },
+    ]);
+
+    setMessage('');
+    setIsRecording(false);
+    setRecordingSeconds(0);
+    setVoiceNote(null);
+    setGpsAttached(false);
+
     const outgoingPayload = {
       requestId: emergencyData.requestId,
-      text: trimmedText,
+      text: promptText,
       voiceMessage: activeVoice,
       gpsAttached,
       locationText: gpsAttached ? emergencyData.locationText : null,
+      history,
       timestamp: new Date().toISOString(),
     };
 
     try {
-      if (onSendFollowUp) {
-        await onSendFollowUp(outgoingPayload);
-      } else {
-        await new Promise((resolve) => window.setTimeout(resolve, 350));
+      const response = onSendFollowUp
+        ? await onSendFollowUp(outgoingPayload)
+        : null;
+
+      if (response?.reply) {
+        setTimeline((prev) => [
+          ...prev,
+          {
+            id: `ai-${Date.now()}`,
+            sender: 'system',
+            senderLabel: 'RD Support',
+            updateType: 'assistant',
+            text: response.reply,
+            timestamp: formatClockTime(response.timestamp || new Date()),
+          },
+        ]);
       }
-
-      setTimeline((prev) => [
-        ...prev,
-        {
-          id: `victim-${Date.now()}`,
-          sender: 'victim',
-          isInitial: false,
-          text: trimmedText,
-          voiceMessage: activeVoice,
-          locationText: gpsAttached ? emergencyData.locationText : null,
-          timestamp: formatClockTime(),
-        },
-      ]);
-
-      setMessage('');
-      setIsRecording(false);
-      setRecordingSeconds(0);
-      setVoiceNote(null);
-      setGpsAttached(false);
     } finally {
       setIsSending(false);
     }
@@ -196,9 +317,12 @@ const EmergencyTrackingPage = ({
           <div className="shrink-0 lg:col-span-6 lg:flex lg:flex-col">
             <EmergencyMap
               locationText={emergencyData.locationText}
-              userCoordinates={emergencyData.coordinates || null}
+              userCoordinates={victimLocation}
               responderLocation={responderLocation}
               etaMinutes={etaMinutes}
+              isSimulated={isSimulatedEta}
+              lastResponderUpdate={lastResponderUpdate}
+              responderArrived={responderArrived}
             />
           </div>
 

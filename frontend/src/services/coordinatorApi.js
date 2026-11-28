@@ -160,6 +160,25 @@ export const markAllNotificationsRead = (filters = {}) =>
 export const listAuditLogs = (params = {}) =>
   apiRequest(`/api/audit-logs${buildQueryString(params)}`);
 
+// Demo Simulation Controls (Coordinator/Admin only; dev-gated)
+export const getDemoStatus = () => apiRequest('/api/demo/status');
+export const startDemoSimulation = () =>
+  apiRequest('/api/demo/start', { method: 'POST', body: {} });
+export const pauseDemoSimulation = () =>
+  apiRequest('/api/demo/pause', { method: 'POST', body: {} });
+export const resumeDemoSimulation = () =>
+  apiRequest('/api/demo/resume', { method: 'POST', body: {} });
+export const resetDemoSimulation = () =>
+  apiRequest('/api/demo/reset', { method: 'POST', body: {} });
+export const configureDemoSimulation = (payload) =>
+  apiRequest('/api/demo/config', { method: 'PATCH', body: payload });
+export const enterDemoCoordinator = () =>
+  apiRequest('/api/demo/enter-coordinator', {
+    method: 'POST',
+    body: {},
+    skipAuth: true,
+  });
+
 export const getEntityAuditHistory = (entityType, entityId, params = {}) =>
   apiRequest(
     `/api/audit-logs/entity/${entityType}/${entityId}${buildQueryString(params)}`,

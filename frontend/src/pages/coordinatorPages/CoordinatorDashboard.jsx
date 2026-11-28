@@ -29,9 +29,12 @@ import ActivityLog from '../../components/coordinator/ActivityLog';
 import {
   collectKnownVolunteersFromIncidents,
   COORDINATOR_NAV_ITEMS,
+  formatRelativeTime,
 } from '../../components/coordinator/coordinatorUtils';
 import VolunteersPage from './VolunteersPage';
 import ResourcesPage from './ResourcesPage';
+import DemoControlPanel from '../../components/coordinator/DemoControlPanel';
+import '../../components/coordinator/coordinator.css';
 
 const filterIncidentsLocally = (incidents, filterId, searchQuery) => {
   const q = searchQuery.trim().toLowerCase();
@@ -43,6 +46,8 @@ const filterIncidentsLocally = (incidents, filterId, searchQuery) => {
         inc.reviewStatus === 'possible_duplicate' ||
         inc.status === 'pending_review';
       if (!isPending) return false;
+    } else if (filterId === 'active') {
+      if (!['open', 'active', 'awaiting_volunteer', 'dispatched'].includes(inc.status)) return false;
     } else if (filterId === 'critical') {
       if (inc.urgency !== 'critical') return false;
     } else if (filterId === 'approved') {
@@ -68,6 +73,14 @@ const filterIncidentsLocally = (incidents, filterId, searchQuery) => {
       .toLowerCase();
 
     return haystack.includes(q);
+  }).sort((a, b) => {
+    const priority = { critical: 0, high: 1, medium: 2, low: 3 };
+    const urgency = (priority[a.urgency] ?? 4) - (priority[b.urgency] ?? 4);
+    if (urgency) return urgency;
+    const pendingA = ['pending_review', 'possible_duplicate'].includes(a.reviewStatus) ? 0 : 1;
+    const pendingB = ['pending_review', 'possible_duplicate'].includes(b.reviewStatus) ? 0 : 1;
+    if (pendingA !== pendingB) return pendingA - pendingB;
+    return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
   });
 };
 
@@ -77,12 +90,16 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
   const [activeOrgId, setActiveOrgId] = useState(() => getStoredOrgId());
 
   const [activeTab, setActiveTab] = useState('overview');
+  const [mobileOpsPanel, setMobileOpsPanel] = useState('map');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [demoPanelOpen, setDemoPanelOpen] = useState(false);
+  const [demoEvents, setDemoEvents] = useState([]);
 
   const [incidents, setIncidents] = useState([]);
   const [totalIncidents, setTotalIncidents] = useState(null);
   const [incidentsLoading, setIncidentsLoading] = useState(false);
+  const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
   const [incidentsError, setIncidentsError] = useState('');
 
   const [activeFilter, setActiveFilter] = useState('all');
@@ -105,6 +122,7 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
   const [auditEntityFilter, setAuditEntityFilter] = useState('');
 
   const [orgVolunteers, setOrgVolunteers] = useState([]);
+  const [volunteerDataLoaded, setVolunteerDataLoaded] = useState(false);
 
   // Bootstrap authentication session
   useEffect(() => {
@@ -151,18 +169,38 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
     try {
       const [incRes, volRes] = await Promise.all([
         listIncidents({ limit: 50, sortBy: 'createdAt', sortOrder: 'desc' }),
-        listOrgVolunteers().catch(() => ({ data: [] })),
+        listOrgVolunteers().catch(() => null),
       ]);
       const items = incRes?.data || [];
       setIncidents(items);
       setTotalIncidents(incRes?.pagination?.total ?? items.length);
       setOrgVolunteers(volRes?.data || []);
+      setVolunteerDataLoaded(Boolean(volRes));
     } catch (err) {
       setIncidentsError(err?.message || 'Failed to load incidents.');
     } finally {
       setIncidentsLoading(false);
     }
   }, [user]);
+
+  const loadMoreIncidents = useCallback(async () => {
+    if (!user || incidentsLoadingMore || incidents.length >= (totalIncidents || 0)) return;
+    setIncidentsLoadingMore(true);
+    try {
+      const page = Math.floor(incidents.length / 50) + 1;
+      const result = await listIncidents({ page, limit: 50, sortBy: 'createdAt', sortOrder: 'desc' });
+      const nextItems = result?.data || [];
+      setIncidents((current) => {
+        const known = new Set(current.map((item) => String(item._id)));
+        return [...current, ...nextItems.filter((item) => !known.has(String(item._id)))];
+      });
+      setTotalIncidents(result?.pagination?.total ?? totalIncidents);
+    } catch (err) {
+      setIncidentsError(err?.message || 'Failed to load more incidents.');
+    } finally {
+      setIncidentsLoadingMore(false);
+    }
+  }, [user, incidents.length, incidentsLoadingMore, totalIncidents]);
 
   const loadIncidentDetails = useCallback(async (incidentId) => {
     if (!incidentId) return;
@@ -299,6 +337,15 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
           ),
         );
       },
+      onDemoSimulationEvent: (evt) => {
+        if (!evt?.id) return;
+        setDemoEvents((prev) => [evt, ...prev].slice(0, 40));
+        loadIncidents();
+        loadAuditLogs();
+        if (selectedIncidentId && (!evt.incidentId || evt.incidentId === selectedIncidentId)) {
+          loadIncidentDetails(selectedIncidentId);
+        }
+      },
     });
 
     return () => {
@@ -319,6 +366,10 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
     setMobileDetailsOpen(true);
     setActiveTab('overview');
     loadIncidentDetails(id);
+  };
+
+  const handleSwitchToVictim = () => {
+    onSwitchToVictim?.(Boolean(user?.isSimulated || user?.email?.endsWith('@reliefdesk.demo')));
   };
 
   const handleIncidentUpdated = async (updatedDetails) => {
@@ -343,6 +394,8 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
     setIncidents([]);
     setSelectedIncidentId(null);
     setSelectedIncidentDetails(null);
+    setOrgVolunteers([]);
+    setVolunteerDataLoaded(false);
   };
 
   const handleMarkRead = async (notificationId) => {
@@ -375,13 +428,27 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
   );
 
   const knownVolunteers = useMemo(() => {
-    if (orgVolunteers.length > 0) return orgVolunteers;
+    if (volunteerDataLoaded) return orgVolunteers;
     const list = [...incidents];
     if (selectedIncidentDetails) {
       list.push(selectedIncidentDetails);
     }
     return collectKnownVolunteersFromIncidents(list);
-  }, [orgVolunteers, incidents, selectedIncidentDetails]);
+  }, [orgVolunteers, volunteerDataLoaded, incidents, selectedIncidentDetails]);
+
+  const activityFeed = useMemo(() => {
+    const items = notifications.map((item) => ({
+      id: item._id,
+      text: item.title || item.message || 'Operations update',
+      time: item.createdAt,
+      incidentId: item.entityType === 'Incident' ? item.entityId : null,
+      demo: false,
+    }));
+    if (user?.isSimulated || user?.email?.endsWith('@reliefdesk.demo')) demoEvents.forEach((item) => items.push({
+      id: item.id, text: item.message, time: item.timestamp, incidentId: item.incidentId, demo: true,
+    }));
+    return items.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0)).slice(0, 5);
+  }, [notifications, demoEvents, user?.isSimulated, user?.email]);
 
   if (authChecking) {
     return (
@@ -401,13 +468,13 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
             getStoredOrgId() || loggedInUser?.orgIds?.[0] || null;
           setActiveOrgId(resolvedOrg);
         }}
-        onBackToVictim={onSwitchToVictim}
+        onBackToVictim={handleSwitchToVictim}
       />
     );
   }
 
   return (
-    <div className="min-h-dvh w-full bg-[#111111] text-[#202020] flex flex-col overflow-x-hidden">
+    <div className="rd-ops min-h-dvh w-full flex flex-col overflow-x-hidden">
       <DashboardHeader
         user={user}
         activeOrgId={activeOrgId}
@@ -416,9 +483,10 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
         socketStatus={socketStatus}
         onOpenNotifications={() => setActiveTab('activity')}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenDemo={() => setDemoPanelOpen(true)}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onLogout={handleLogout}
-        onSwitchToVictim={onSwitchToVictim}
+        onSwitchToVictim={handleSwitchToVictim}
       />
 
       <DashboardNavigation
@@ -427,57 +495,76 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
         unreadCount={unreadCount}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        onSwitchToVictim={onSwitchToVictim}
+        onSwitchToVictim={handleSwitchToVictim}
         user={user}
       />
 
-      {/* Main #D3D3D3 Operations Workspace */}
-      <main className="flex-1 bg-[#D3D3D3] rounded-t-[28px] sm:rounded-t-[32px] pb-[max(5rem,env(safe-area-inset-bottom))] sm:pb-8">
-        <div className="mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 space-y-6 sm:space-y-7">
+      {(user?.isSimulated || user?.email?.endsWith('@reliefdesk.demo')) && <div className="rd-demo-ribbon"><strong>DEMO SIMULATION</strong><span>NO REAL DISPATCH</span><button type="button" onClick={() => setDemoPanelOpen(true)}>CONTROLS</button></div>}
+
+      <main className="rd-ops-main flex-1">
+        <div className="rd-ops-content">
           {activeTab === 'overview' && (
             <>
               <OverviewStats
                 incidents={incidents}
                 totalIncidentsCount={totalIncidents}
                 knownVolunteers={knownVolunteers}
+                volunteersLoaded={volunteerDataLoaded}
                 loading={incidentsLoading}
+                onSelectFilter={(filter) => { setActiveFilter(filter); setMobileOpsPanel('queue'); }}
+                onSelectVolunteers={() => setActiveTab('volunteers')}
               />
-
-              {/* Map (~61%) + Incident Details (~39%) */}
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-5 lg:gap-6 items-start">
-                <LiveEmergencyMap
-                  incidents={filteredIncidents}
-                  knownVolunteers={knownVolunteers}
-                  selectedIncidentId={selectedIncidentId}
-                  onSelectIncident={handleSelectIncident}
-                />
-
-                <div className="hidden lg:block">
-                  <IncidentDetails
-                    incident={selectedIncidentDetails}
-                    loading={detailsLoading}
-                    error={detailsError}
-                    allIncidents={incidents}
+              <div className="rd-ops-mobile-switch" role="tablist" aria-label="Operations views">
+                {['map', 'queue', 'feed'].map((view) => <button key={view} type="button" role="tab" aria-selected={mobileOpsPanel === view} onClick={() => setMobileOpsPanel(view)}>{view === 'feed' ? 'Activity' : view}</button>)}
+              </div>
+              <div className="rd-ops-grid" data-mobile-panel={mobileOpsPanel}>
+                <div className="rd-ops-map-side">
+                  <LiveEmergencyMap
+                    incidents={filteredIncidents}
                     knownVolunteers={knownVolunteers}
-                    onIncidentUpdated={handleIncidentUpdated}
-                    onOpenResources={() => setActiveTab('resources')}
+                    selectedIncidentId={selectedIncidentId}
+                    onSelectIncident={handleSelectIncident}
                   />
                 </div>
+                <div className="rd-ops-queue-side">
+                  {selectedIncidentId ? <>
+                    <button type="button" className="rd-back-queue" onClick={() => { setSelectedIncidentId(null); setSelectedIncidentDetails(null); }}>← Back to queue</button>
+                    <IncidentDetails
+                      incident={selectedIncidentDetails}
+                      loading={detailsLoading}
+                      error={detailsError}
+                      allIncidents={incidents}
+                      knownVolunteers={knownVolunteers}
+                      onIncidentUpdated={handleIncidentUpdated}
+                      onOpenResources={() => setActiveTab('resources')}
+                    />
+                  </> :
+                  <EmergencyQueue
+                    incidents={filteredIncidents}
+                    allIncidents={incidents}
+                    activeFilter={activeFilter}
+                    onFilterChange={setActiveFilter}
+                    searchQuery={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    selectedIncidentId={selectedIncidentId}
+                    onSelectIncident={handleSelectIncident}
+                    onRefresh={loadIncidents}
+                    onLoadMore={loadMoreIncidents}
+                    hasMore={typeof totalIncidents === 'number' && incidents.length < totalIncidents}
+                    loadingMore={incidentsLoadingMore}
+                    loading={incidentsLoading}
+                    error={incidentsError}
+                    onInviteVolunteers={() => setActiveTab('volunteers')}
+                    onOpenDemo={() => setDemoPanelOpen(true)}
+                    demoMode={Boolean(user?.isSimulated || user?.email?.endsWith('@reliefdesk.demo'))}
+                  />
+                  }
+                </div>
               </div>
-
-              {/* Incoming Emergency Requests aligned to main content grid */}
-              <EmergencyQueue
-                incidents={filteredIncidents}
-                activeFilter={activeFilter}
-                onFilterChange={setActiveFilter}
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                selectedIncidentId={selectedIncidentId}
-                onSelectIncident={handleSelectIncident}
-                onRefresh={loadIncidents}
-                loading={incidentsLoading}
-                error={incidentsError}
-              />
+              <section className="rd-activity-feed" aria-label="Live activity feed" aria-live="polite">
+                <header><div><span className="rd-micro-label">FIELD UPDATES</span><h2>Live activity</h2></div><button type="button" onClick={() => setActiveTab('activity')}>All activity →</button></header>
+                {activityFeed.length ? <div className="rd-feed-items">{activityFeed.map((entry) => <button key={entry.id} type="button" onClick={() => entry.incidentId && handleSelectIncident(entry.incidentId)} className="rd-feed-entry"><span className="rd-feed-mark" /><span>{entry.text}</span><time>{formatRelativeTime(entry.time)}</time>{entry.demo && <b>DEMO</b>}</button>)}</div> : <p className="rd-feed-empty">No recent updates yet. Notifications and audit events will appear here.</p>}
+              </section>
             </>
           )}
 
@@ -525,7 +612,7 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#111111] border-t border-white/10 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1"
+        className={`sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#111111] border-t border-white/10 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 ${activeTab === 'overview' ? 'hidden' : ''}`}
       >
         {COORDINATOR_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -568,7 +655,11 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
               allIncidents={incidents}
               knownVolunteers={knownVolunteers}
               onIncidentUpdated={handleIncidentUpdated}
-              onClose={() => setMobileDetailsOpen(false)}
+              onClose={() => {
+                setMobileDetailsOpen(false);
+                setSelectedIncidentId(null);
+                setSelectedIncidentDetails(null);
+              }}
               onOpenResources={() => {
                 setMobileDetailsOpen(false);
                 setActiveTab('resources');
@@ -577,6 +668,25 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
           </div>
         </div>
       )}
+
+      <DemoControlPanel
+        open={demoPanelOpen}
+        activeOrgId={activeOrgId}
+        liveEvents={demoEvents}
+        onClose={() => setDemoPanelOpen(false)}
+        onDemoSessionActivated={(demoUser, demoOrgId) => {
+          setUser(demoUser);
+          if (demoOrgId) setActiveOrgId(demoOrgId);
+          setSelectedIncidentId(null);
+          setSelectedIncidentDetails(null);
+        }}
+        onAfterReset={() => {
+          setDemoEvents([]);
+          setSelectedIncidentId(null);
+          setSelectedIncidentDetails(null);
+          loadIncidents();
+        }}
+      />
 
       {/* Coordinator Settings Dialog */}
       {settingsOpen && (
@@ -626,7 +736,7 @@ const CoordinatorDashboard = ({ onSwitchToVictim }) => {
                   type="button"
                   onClick={() => {
                     setSettingsOpen(false);
-                    onSwitchToVictim();
+                    handleSwitchToVictim();
                   }}
                   className="flex-1 rounded-full bg-[#202020] py-2.5 text-xs font-medium text-white hover:bg-[#2a2a2a] cursor-pointer"
                 >

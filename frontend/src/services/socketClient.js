@@ -9,6 +9,7 @@ export const connectCoordinatorSocket = ({
   onNotificationRead,
   onVolunteerLocationUpdated,
   onVolunteerAvailabilityUpdated,
+  onDemoSimulationEvent,
   onConnectError,
   onStatusChange,
 }) => {
@@ -20,6 +21,8 @@ export const connectCoordinatorSocket = ({
     transports: ['websocket', 'polling'],
     reconnectionAttempts: 5,
   });
+
+  socket.io.on('reconnect_attempt', () => onStatusChange?.('error'));
 
   socket.on('connect', () => {
     onStatusChange?.('connected');
@@ -57,6 +60,34 @@ export const connectCoordinatorSocket = ({
 
   socket.on('volunteer:availability:updated', (payload) => {
     onVolunteerAvailabilityUpdated?.(payload);
+  });
+
+  socket.on('demo:simulation:event', (payload) => {
+    onDemoSimulationEvent?.(payload);
+  });
+
+  return socket;
+};
+
+export const connectVictimSessionSocket = ({
+  sessionId,
+  onStatusUpdate,
+  onConnectError,
+}) => {
+  if (!sessionId) return null;
+
+  const socket = io(SOCKET_URL, {
+    auth: { sessionId },
+    transports: ['websocket', 'polling'],
+    reconnectionAttempts: 5,
+  });
+
+  socket.on('victim:status', (payload) => {
+    onStatusUpdate?.(payload);
+  });
+
+  socket.on('connect_error', (err) => {
+    onConnectError?.(err?.message || 'Tracking socket connection failed');
   });
 
   return socket;

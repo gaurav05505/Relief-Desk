@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Loader2, ShieldAlert } from 'lucide-react';
 import { loginCoordinator, registerOrganizationAdmin } from '../../services/authApi';
+import { enterDemoCoordinator } from '../../services/coordinatorApi';
+import { setStoredOrgId, setStoredToken } from '../../services/apiClient';
 
 const CoordinatorAuthView = ({ onAuthenticated, onBackToVictim }) => {
   const [mode, setMode] = useState('login');
@@ -226,6 +228,30 @@ const CoordinatorAuthView = ({ onAuthenticated, onBackToVictim }) => {
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               {mode === 'login' ? 'Sign In to Operations' : 'Create Organization & Sign In'}
+            </button>
+
+            <button
+              type="button"
+              disabled={loading}
+              onClick={async () => {
+                setError('');
+                setLoading(true);
+                try {
+                  const res = await enterDemoCoordinator();
+                  if (res?.token && res?.user) {
+                    setStoredToken(res.token);
+                    if (res.organization?.id) setStoredOrgId(res.organization.id);
+                    onAuthenticated?.(res.user);
+                  }
+                } catch (err) {
+                  setError(err?.message || 'Unable to start Demo NGO session.');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+              className="w-full rounded-full bg-[#202020] py-2.5 text-xs font-medium text-[#FF8589] border border-[#FF8589]/35 hover:bg-[#2a2a2a] disabled:opacity-60 transition cursor-pointer"
+            >
+              Enter Live Demo NGO (Simulated)
             </button>
           </form>
         </div>

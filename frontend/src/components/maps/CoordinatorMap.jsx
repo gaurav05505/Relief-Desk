@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useMapEvents } from 'react-leaflet';
 import BaseMap from './BaseMap';
 import IncidentMarker, { ClusterMarker } from './IncidentMarker';
 import VolunteerMarker from './VolunteerMarker';
@@ -6,6 +7,7 @@ import { getIncidentCoordinates } from '../coordinator/coordinatorUtils';
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM, toLatLng } from './mapIcons';
 
 const clusterIncidentsGeo = (items, zoom) => {
+  const urgencyRank = { critical: 0, high: 1, medium: 2, low: 3 };
   const degreeThreshold = zoom >= 15 ? 0.0005 : zoom >= 13 ? 0.002 : zoom >= 11 ? 0.008 : 0.025;
   const clusters = [];
 
@@ -21,6 +23,9 @@ const clusterIncidentsGeo = (items, zoom) => {
       existing.lon =
         existing.items.reduce((s, x) => s + x.lon, 0) / existing.items.length;
       if (item.incident.urgency === 'critical') existing.hasCritical = true;
+      if ((urgencyRank[item.incident.urgency] ?? 4) < (urgencyRank[existing.worstUrgency] ?? 4)) {
+        existing.worstUrgency = item.incident.urgency;
+      }
     } else {
       clusters.push({
         id: item.incident._id,
@@ -28,11 +33,20 @@ const clusterIncidentsGeo = (items, zoom) => {
         lon: item.lon,
         items: [item],
         hasCritical: item.incident.urgency === 'critical',
+        worstUrgency: item.incident.urgency || 'medium',
       });
     }
   }
 
   return clusters;
+};
+
+const MapViewportReporter = ({ onChange }) => {
+  const map = useMapEvents({
+    moveend: () => onChange?.(map.getCenter(), map.getZoom()),
+    zoomend: () => onChange?.(map.getCenter(), map.getZoom()),
+  });
+  return null;
 };
 
 const CoordinatorMap = ({
@@ -42,6 +56,7 @@ const CoordinatorMap = ({
   onSelectIncident,
   zoomCommand = null,
   onZoomChange,
+  onViewportChange,
 }) => {
   const [currentZoom, setCurrentZoom] = useState(DEFAULT_MAP_ZOOM);
   const [clusterZoomCmd, setClusterZoomCmd] = useState(null);
@@ -82,12 +97,16 @@ const CoordinatorMap = ({
   }, [incidents, knownVolunteers, currentZoom]);
 
   const activeZoomCmd = zoomCommand || clusterZoomCmd;
+  const selected = incidents.find((incident) => incident._id === selectedIncidentId);
+  const selectedLatLng = selected ? toLatLng(getIncidentCoordinates(selected)) : null;
 
   return (
     <BaseMap
       center={DEFAULT_MAP_CENTER}
       zoom={DEFAULT_MAP_ZOOM}
       fitPoints={fitPoints}
+      focusPoint={selectedLatLng}
+      focusKey={selectedIncidentId}
       zoomCommand={activeZoomCmd}
       onZoomChange={(z) => {
         setCurrentZoom(z);
@@ -95,6 +114,7 @@ const CoordinatorMap = ({
       }}
       ariaLabel="Dark operational map plotting geocoded incidents and volunteers"
     >
+      <MapViewportReporter onChange={onViewportChange} />
       {validVolunteers.map((vol) => (
         <VolunteerMarker key={`vol-${vol.id || vol._id}`} volunteer={vol} />
       ))}

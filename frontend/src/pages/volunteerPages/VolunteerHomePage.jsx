@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CheckCheck,
@@ -77,6 +77,11 @@ const VolunteerHomePage = ({
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [liveSocket, setLiveSocket] = useState(null);
+  const assignmentsRef = useRef(assignments);
+
+  useEffect(() => {
+    assignmentsRef.current = assignments;
+  }, [assignments]);
 
   const activeTab = resolveTabFromPath(pathname);
   const authMode = pathname.startsWith('/volunteer/register') ? 'register' : 'login';
@@ -149,6 +154,42 @@ const VolunteerHomePage = ({
 
     const socket = connectVolunteerSocket({
       onUnreadCount: setUnreadCount,
+      onVolunteerLocationUpdated: (payload) => {
+        if (!payload?.location || !payload?.volunteerId) return;
+        setVolunteer((prev) => {
+          if (!prev || String(prev.id || prev._id) !== String(payload.volunteerId)) {
+            return prev;
+          }
+          return {
+            ...prev,
+            location: payload.location,
+            locationUpdatedAt: payload.locationUpdatedAt || prev.locationUpdatedAt,
+            availability: payload.availability || prev.availability,
+            simulatedRouteLatLngs:
+              payload.simulated && Array.isArray(payload.routeCoordinates)
+                ? payload.routeCoordinates
+                    .filter((coords) => Array.isArray(coords) && coords.length === 2)
+                    .map(([lon, lat]) => [lat, lon])
+                : null,
+          };
+        });
+        if (payload.activeAssignmentId) {
+          const knownAssignment = assignmentsRef.current.some(
+            (item) => String(item._id) === String(payload.activeAssignmentId),
+          );
+          if (knownAssignment) {
+            setAssignments((prev) =>
+              prev.map((item) =>
+                String(item._id) === String(payload.activeAssignmentId)
+                  ? { ...item, status: 'in_progress' }
+                  : item,
+              ),
+            );
+          } else {
+            loadVolunteerData();
+          }
+        }
+      },
       onNewNotification: (notif) => {
         setNotifications((prev) =>
           prev.some((n) => n._id === notif._id) ? prev : [notif, ...prev],
@@ -183,7 +224,11 @@ const VolunteerHomePage = ({
 
   const { liveCoordinates } = useLiveLocation({
     socket: liveSocket,
-    enabled: Boolean(volunteer?.id && volunteer?.availability !== 'offline'),
+    enabled: Boolean(
+      volunteer?.id &&
+      !volunteer?.isSimulated &&
+      volunteer?.availability !== 'offline',
+    ),
     onLocationSynced: handleLocationSynced,
   });
 
@@ -565,7 +610,7 @@ const VolunteerHomePage = ({
 
           {activeTab === 'assignments' && (
             <section className="space-y-4">
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <div className="flex flex-wrap items-center gap-2">
                 {ASSIGNMENT_FILTERS.map((f) => (
                   <button
                     key={f}

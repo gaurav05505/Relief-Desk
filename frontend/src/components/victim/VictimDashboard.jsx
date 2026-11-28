@@ -35,6 +35,7 @@ const VictimDashboard = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState(null);
   const [orgContext, setOrgContext] = useState(null);
+  const [availableOrgs, setAvailableOrgs] = useState([]);
 
   const {
     coordinates,
@@ -60,12 +61,35 @@ const VictimDashboard = ({
       try {
         const params = new URLSearchParams(window.location.search);
         const requestedSlug = params.get('org') || params.get('orgSlug') || '';
-        const res = await apiRequest(
-          `/api/messages/org-context${buildQueryString(requestedSlug ? { orgSlug: requestedSlug } : {})}`,
-          { skipAuth: true },
-        );
-        if (!cancelled && res?.data?.slug) {
-          setOrgContext(res.data);
+        const useDemo = params.get('demo') === 'true';
+        const savedSlug = !useDemo && !requestedSlug
+          ? window.localStorage.getItem('rd_victim_org_slug') || ''
+          : '';
+        const activeCoordOrgId = !useDemo && !requestedSlug && !savedSlug
+          ? window.localStorage.getItem('rd_active_org_id') || ''
+          : '';
+
+        const [ctxRes, listRes] = await Promise.all([
+          apiRequest(
+            `/api/messages/org-context${buildQueryString({
+              ...(requestedSlug
+                ? { orgSlug: requestedSlug }
+                : savedSlug
+                  ? { orgSlug: savedSlug }
+                  : activeCoordOrgId
+                    ? { orgId: activeCoordOrgId }
+                    : {}),
+              ...(useDemo ? { demo: 'true' } : {}),
+            })}`,
+            { skipAuth: true },
+          ),
+          apiRequest('/api/messages/organizations', { skipAuth: true }).catch(() => null),
+        ]);
+        if (!cancelled && ctxRes?.data?.slug) {
+          setOrgContext(ctxRes.data);
+        }
+        if (!cancelled && Array.isArray(listRes?.data)) {
+          setAvailableOrgs(listRes.data);
         }
       } catch {
         // Optional when backend is offline or no org exists yet
@@ -77,11 +101,62 @@ const VictimDashboard = ({
     };
   }, []);
 
-  const submitEmergencyToApi = async ({ rawText }) => {
-    if (!orgContext?.slug || !rawText?.trim()) return null;
+  const switchOrganization = async (slug) => {
+    if (!slug) return;
     try {
+      const res = await apiRequest(
+        `/api/messages/org-context${buildQueryString({ orgSlug: slug })}`,
+        { skipAuth: true },
+      );
+      if (res?.data?.slug) {
+        setOrgContext(res.data);
+        window.localStorage.setItem('rd_victim_org_slug', res.data.slug);
+        setStatusFeedback(`Connected to ${res.data.name}.`);
+      }
+    } catch {
+      setStatusFeedback('Unable to switch organization. Check backend server.');
+    }
+  };
+
+  const switchToDemoOrg = async () => {
+    try {
+      const res = await apiRequest('/api/messages/org-context?demo=true', {
+        skipAuth: true,
+      });
+      if (res?.data?.slug) {
+        setOrgContext(res.data);
+        window.localStorage.setItem('rd_victim_org_slug', res.data.slug);
+        setStatusFeedback(`Connected to ${res.data.name}.`);
+      }
+    } catch {
+      setStatusFeedback('Unable to load Demo NGO. Check backend server.');
+    }
+  };
+
+  const submitEmergencyToApi = async ({ rawText }) => {
+    if (!rawText?.trim()) return null;
+    try {
+      let targetSlug = orgContext?.slug || '';
+      if (!targetSlug) {
+        const params = new URLSearchParams(window.location.search);
+        const requestedSlug = params.get('org') || params.get('orgSlug') || '';
+        const useDemo = params.get('demo') === 'true';
+        const ctxRes = await apiRequest(
+          `/api/messages/org-context${buildQueryString({
+            ...(requestedSlug ? { orgSlug: requestedSlug } : {}),
+            ...(useDemo ? { demo: 'true' } : {}),
+          })}`,
+          { skipAuth: true },
+        ).catch(() => null);
+        if (ctxRes?.data?.slug) {
+          targetSlug = ctxRes.data.slug;
+          setOrgContext(ctxRes.data);
+        }
+      }
+      if (!targetSlug) return null;
+
       const body = {
-        orgSlug: orgContext.slug,
+        orgSlug: targetSlug,
         rawText: rawText.trim(),
         language: 'en',
         ...(gpsAttached && typeof latitude === 'number' && typeof longitude === 'number'
@@ -156,6 +231,7 @@ const VictimDashboard = ({
       coordinates: gpsAttached || coordinates ? coordinates : null,
       gpsAttached: Boolean(gpsAttached && coordinates),
       orgSlug: orgContext?.slug || null,
+      organizationTitle: resolvedTitle,
       backendSessionId: apiResult?.sessionId || null,
       backendMessageId: apiResult?.messageId || null,
       createdAt: new Date().toISOString(),
@@ -202,6 +278,7 @@ const VictimDashboard = ({
       coordinates: coordinates || null,
       gpsAttached: Boolean(coordinates),
       orgSlug: orgContext?.slug || null,
+      organizationTitle: resolvedTitle,
       backendSessionId: apiResult?.sessionId || null,
       backendMessageId: apiResult?.messageId || null,
       createdAt: new Date().toISOString(),
@@ -283,6 +360,7 @@ const VictimDashboard = ({
       coordinates: gpsAttached && coordinates ? coordinates : null,
       gpsAttached: Boolean(gpsAttached && coordinates),
       orgSlug: orgContext?.slug || null,
+      organizationTitle: resolvedTitle,
       backendSessionId: apiResult?.sessionId || null,
       backendMessageId: apiResult?.messageId || null,
       createdAt: new Date().toISOString(),
@@ -319,7 +397,6 @@ const VictimDashboard = ({
     <div className="min-h-dvh w-full bg-[#111111] text-[#222222] overflow-x-hidden">
       <div className="mx-auto w-full sm:max-w-[440px] md:max-w-[500px] lg:max-w-[900px] min-h-dvh flex flex-col">
         <VictimHeader title={resolvedTitle} onSettingsClick={handleOpenSettings} />
-
         <main className="flex-1 flex flex-col bg-[#D3D3D3] rounded-t-[32px] lg:rounded-[32px] lg:mb-6 pt-3.5 px-3.5 sm:px-4 sm:pb-4 lg:p-6">
           {statusFeedback && (
             <div
@@ -413,9 +490,46 @@ const VictimDashboard = ({
               </button>
             </div>
             <p className="mt-3 text-sm text-[#C8C8C8] leading-relaxed">
-              Placeholder settings panel for Relief Desk victim preferences (language, emergency
-              contacts, and live GPS permissions) awaiting backend integration.
+              {orgContext?.isDemo
+                ? `Connected to ${orgContext.name}. Submissions trigger the controlled Live Demo simulation.`
+                : `Connected to ${orgContext?.name || 'Organization'}. Real emergencies are routed directly to this organization's Coordinator Dashboard.`}
             </p>
+            {availableOrgs.length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                <label
+                  htmlFor="victim-org-select"
+                  className="block text-xs font-medium text-[#A0A0A0]"
+                >
+                  Target Organization
+                </label>
+                <select
+                  id="victim-org-select"
+                  value={orgContext?.slug || ''}
+                  onChange={(e) => {
+                    switchOrganization(e.target.value);
+                  }}
+                  className="w-full h-10 rounded-xl bg-[#242424] px-3 text-sm text-white border border-white/10 focus:outline-none focus:ring-2 focus:ring-[#FF8589]"
+                >
+                  {availableOrgs.map((org) => (
+                    <option key={org.slug} value={org.slug}>
+                      {org.name} ({org.slug}){org.isDemo ? ' [Demo]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {!orgContext?.isDemo && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  switchToDemoOrg();
+                }}
+                className="mt-4 w-full rounded-full bg-[#242424] py-2.5 text-sm font-medium text-[#FF8589] border border-[#FF8589]/40 hover:bg-[#2f2f2f] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589]"
+              >
+                Use Demo NGO (Live Simulation)
+              </button>
+            )}
             {onOpenVolunteer && (
               <button
                 type="button"

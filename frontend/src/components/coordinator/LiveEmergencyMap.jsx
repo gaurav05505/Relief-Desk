@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MapPin, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Users } from 'lucide-react';
 import { getIncidentCoordinates } from './coordinatorUtils';
 import CoordinatorMap from '../maps/CoordinatorMap';
 import { DEFAULT_MAP_ZOOM } from '../maps/mapIcons';
@@ -12,6 +12,9 @@ const LiveEmergencyMap = ({
 }) => {
   const [currentZoom, setCurrentZoom] = useState(DEFAULT_MAP_ZOOM);
   const [zoomCommand, setZoomCommand] = useState(null);
+  const [showVolunteers, setShowVolunteers] = useState(true);
+  const [visibleUrgencies, setVisibleUrgencies] = useState(['critical', 'high', 'medium', 'low']);
+  const [mapCenter, setMapCenter] = useState([28.4744, 77.5015]);
 
   const { mappedCount, unmappedCount } = useMemo(() => {
     let mapped = 0;
@@ -28,18 +31,16 @@ const LiveEmergencyMap = ({
   const sendZoomCommand = (type) => {
     setZoomCommand({ id: Date.now() + Math.random(), type });
   };
+  const visibleIncidents = incidents.filter((inc) => visibleUrgencies.includes(inc.urgency || 'medium'));
 
   return (
     <section
       aria-label="Live emergency map"
-      className="bg-[#171717] rounded-[24px] p-4 sm:p-5 shadow-md flex flex-col"
+      className="rd-map-panel"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+      <div className="rd-map-heading">
         <div className="flex items-center gap-2">
-          <MapPin className="w-4 h-4 text-[#FF8589]" strokeWidth={2.2} aria-hidden="true" />
-          <h2 className="text-sm sm:text-[15px] font-medium text-white">
-            Live Emergency Map
-          </h2>
+          <div><span className="rd-micro-label">FIG. OPS-01</span><h2>Live map</h2></div>
           {unmappedCount > 0 && (
             <span className="rounded-full bg-[#202020] px-2.5 py-0.5 text-[10.5px] text-[#8E8E8E]">
               {unmappedCount} awaiting coordinates
@@ -48,12 +49,12 @@ const LiveEmergencyMap = ({
         </div>
 
         {/* Zoom controls preserving exact existing header layout */}
-        <div className="flex items-center gap-1.5">
+        <div className="rd-map-zoom">
           <button
             type="button"
             onClick={() => sendZoomCommand('out')}
             aria-label="Zoom out map"
-            className="w-7 h-7 rounded-full bg-[#202020] text-white flex items-center justify-center hover:bg-[#2a2a2a] transition cursor-pointer"
+            className="rd-icon-button"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
@@ -61,7 +62,7 @@ const LiveEmergencyMap = ({
             type="button"
             onClick={() => sendZoomCommand('in')}
             aria-label="Zoom in map"
-            className="w-7 h-7 rounded-full bg-[#202020] text-white flex items-center justify-center hover:bg-[#2a2a2a] transition cursor-pointer"
+            className="rd-icon-button"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -70,7 +71,7 @@ const LiveEmergencyMap = ({
               type="button"
               onClick={() => sendZoomCommand('reset')}
               aria-label="Reset map zoom"
-              className="w-7 h-7 rounded-full bg-[#202020] text-[#FF8589] flex items-center justify-center hover:bg-[#2a2a2a] transition cursor-pointer"
+              className="rd-icon-button"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -79,48 +80,62 @@ const LiveEmergencyMap = ({
       </div>
 
       {/* Interactive Leaflet OpenStreetMap inside preserved dark frame */}
-      <div className="relative w-full h-52 sm:h-60 lg:h-[286px] rounded-[18px] overflow-hidden bg-[#151618] border border-white/[0.05]">
+      <div className="rd-map-frame">
         <CoordinatorMap
-          incidents={incidents}
-          knownVolunteers={knownVolunteers}
+          incidents={visibleIncidents}
+          knownVolunteers={showVolunteers ? knownVolunteers : []}
           selectedIncidentId={selectedIncidentId}
           onSelectIncident={onSelectIncident}
           zoomCommand={zoomCommand}
           onZoomChange={setCurrentZoom}
+          onViewportChange={(center, zoom) => {
+            setMapCenter((prev) => prev[0] === center.lat && prev[1] === center.lng ? prev : [center.lat, center.lng]);
+            setCurrentZoom((prev) => prev === zoom ? prev : zoom);
+          }}
         />
 
+        <div className="rd-map-controls" role="group" aria-label="Map filters">
+          {['critical', 'high', 'medium', 'low'].map((urgency) => {
+            const active = visibleUrgencies.includes(urgency);
+            const count = incidents.filter((inc) => inc.urgency === urgency).length;
+            return <button key={urgency} type="button" aria-pressed={active} onClick={() => setVisibleUrgencies((prev) => active ? prev.filter((x) => x !== urgency) : [...prev, urgency])} className={`rd-map-filter urgency-${urgency} ${active ? 'is-on' : ''}`}>{urgency} <b>{count}</b></button>;
+          })}
+          <button type="button" aria-pressed={showVolunteers} onClick={() => setShowVolunteers((v) => !v)} className={`rd-map-filter rd-volunteer-filter ${showVolunteers ? 'is-on' : ''}`}><Users size={13} /> Volunteers</button>
+        </div>
+
         {mappedCount === 0 && (
-          <div className="absolute inset-0 z-[450] flex items-center justify-center pointer-events-none px-4 text-center">
-            <div className="rounded-2xl bg-[#171717]/90 border border-white/10 px-4 py-2.5 text-xs text-[#C8C8C8]">
+          <div className="rd-map-empty-note">
+            <span>
               {incidents.length === 0
                 ? 'No geocoded incidents loaded for your organization yet.'
                 : 'Loaded incidents do not have coordinates yet (location review pending).'}
-            </div>
+            </span>
           </div>
         )}
+        <div className="rd-map-coordinate-note">{mappedCount} PLOTTED · Z{Math.round(currentZoom)} · {Math.abs(mapCenter[0]).toFixed(4)}°{mapCenter[0] >= 0 ? 'N' : 'S'} {Math.abs(mapCenter[1]).toFixed(4)}°{mapCenter[1] >= 0 ? 'E' : 'W'}</div>
       </div>
 
       {/* Compact map legend */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E8E8E]">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="rd-map-legend">
+        <div>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF8589]" />
+            <span className="urgency-shape critical" />
             Critical
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#F29452]" />
+            <span className="urgency-shape high" />
             High
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#E0E0E0]" />
+            <span className="urgency-shape medium" />
             Medium
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#8E8E8E]" />
+            <span className="urgency-shape low" />
             Low
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[7px] border-b-white" />
+            <span className="rd-volunteer-dot" />
             Volunteer
           </span>
         </div>

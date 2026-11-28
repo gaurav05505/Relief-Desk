@@ -27,6 +27,7 @@ const VolunteerMapCard = ({
     destination: incCoords,
     enabled: Boolean(hasVol && hasInc),
   });
+  const routeLatLngs = volunteer?.simulatedRouteLatLngs || route?.latLngs || null;
 
   const haversineMeters = haversineDistanceMeters(volCoords, incCoords);
   const routeDistanceLabel = route?.distanceMeters
@@ -80,7 +81,7 @@ const VolunteerMapCard = ({
               target="_blank"
               rel="noreferrer"
               aria-label="Open route navigation in Maps"
-              className="w-7 h-7 rounded-full bg-[#242424] text-white flex items-center justify-center hover:bg-[#2f2f2f]"
+              className="min-w-12 min-h-12 rounded-sm border border-[#F1ECE2]/30 bg-[#121212] text-white flex items-center justify-center hover:bg-[#2f2f2f]"
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
@@ -96,7 +97,7 @@ const VolunteerMapCard = ({
           incidentLabel={
             incident?.locationText || incident?.summary || 'Assigned incident'
           }
-          routeLatLngs={route?.latLngs || null}
+          routeLatLngs={routeLatLngs}
           ariaLabel="Dark volunteer street map"
         />
 

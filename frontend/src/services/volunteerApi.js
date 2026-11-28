@@ -194,6 +194,7 @@ export const cancelVolunteerResourceFulfillment = (
 export const connectVolunteerSocket = ({
   onNewNotification,
   onUnreadCount,
+  onVolunteerLocationUpdated,
   onStatusChange,
 }) => {
   const token = getVolunteerToken();
@@ -220,6 +221,10 @@ export const connectVolunteerSocket = ({
     if (typeof payload?.unreadCount === 'number') {
       onUnreadCount?.(payload.unreadCount);
     }
+  });
+
+  socket.on('volunteer:location:updated', (payload) => {
+    onVolunteerLocationUpdated?.(payload);
   });
 
   return socket;

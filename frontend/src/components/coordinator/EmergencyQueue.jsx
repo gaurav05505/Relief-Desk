@@ -1,13 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import EmergencyCard from './EmergencyCard';
 
 const QUEUE_FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'pending', label: 'Pending' },
-  { id: 'critical', label: 'Critical' },
-  { id: 'approved', label: 'Approved' },
-  { id: 'assigned', label: 'Assigned' },
+  { id: 'pending', label: 'Needs review' },
+  { id: 'active', label: 'Active' },
   { id: 'resolved', label: 'Resolved' },
 ];
 
@@ -22,24 +20,41 @@ const EmergencyQueue = ({
   onRefresh,
   loading = false,
   error = '',
+  allIncidents = incidents,
+  onInviteVolunteers,
+  onOpenDemo,
+  demoMode = false,
+  hasMore = false,
+  onLoadMore,
+  loadingMore = false,
 }) => {
+  const [agePulse, setAgePulse] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setAgePulse((value) => value + 1), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const counts = {
+    all: allIncidents.length,
+    pending: allIncidents.filter((inc) => ['pending_review', 'possible_duplicate'].includes(inc.reviewStatus) || inc.status === 'pending_review').length,
+    active: allIncidents.filter((inc) => ['open', 'active', 'awaiting_volunteer', 'dispatched'].includes(inc.status)).length,
+    resolved: allIncidents.filter((inc) => ['resolved', 'closed'].includes(inc.status)).length,
+    critical: allIncidents.filter((inc) => inc.urgency === 'critical').length,
+    approved: allIncidents.filter((inc) => inc.reviewStatus === 'approved').length,
+    assigned: allIncidents.filter((inc) => ['dispatched', 'awaiting_volunteer'].includes(inc.status)).length,
+  };
   return (
-    <section aria-label="Incoming emergency requests" className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
+    <section aria-label="Incident queue" className="rd-queue-panel">
+      <div className="rd-queue-heading">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-[17px] font-semibold text-[#202020] tracking-tight">
-            Incoming Emergency Requests
-          </h2>
-          <p className="text-xs text-[#666666] mt-0.5">
-            {incidents.length} incident{incidents.length === 1 ? '' : 's'} shown
-          </p>
+          <span className="rd-micro-label">RESPONSE WORKLIST</span>
+          <h2>Incident queue <span>{incidents.length}</span></h2>
         </div>
 
         <button
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="shrink-0 inline-flex items-center gap-1.5 h-9 rounded-full bg-[#171717] px-4 text-xs font-medium text-white hover:bg-[#202020] disabled:opacity-60 transition cursor-pointer"
+          className="rd-quiet-button shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           Refresh
@@ -47,10 +62,10 @@ const EmergencyQueue = ({
       </div>
 
       {/* Search + Filter bar */}
-      <div className="bg-[#171717] rounded-[22px] p-3.5 sm:p-4 flex flex-col gap-3 shadow-sm">
+      <div className="rd-queue-tools">
         <div className="relative">
           <Search
-            className="w-4 h-4 text-[#777777] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-4 h-4 text-[#a8a49b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -59,11 +74,11 @@ const EmergencyQueue = ({
             onChange={(event) => onSearchChange?.(event.target.value)}
             placeholder="Search summary, location, or description..."
             aria-label="Search emergency requests"
-            className="w-full rounded-full bg-[#202020] pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder:text-[#777777] focus:outline-none focus:ring-2 focus:ring-[#FF8589]"
+            className="rd-queue-search"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="rd-queue-filters" role="group" aria-label="Filter incidents">
           {QUEUE_FILTERS.map((filter) => {
             const active = activeFilter === filter.id;
             return (
@@ -71,16 +86,18 @@ const EmergencyQueue = ({
                 key={filter.id}
                 type="button"
                 onClick={() => onFilterChange?.(filter.id)}
-                className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                  active
-                    ? 'bg-[#FF8589] text-[#171717]'
-                    : 'bg-[#202020] text-[#C8C8C8] hover:bg-[#2A2A2A] hover:text-white'
-                }`}
+                className={`rd-filter-chip ${active ? 'is-active' : ''}`}
               >
-                {filter.label}
+                {filter.label} <span>{counts[filter.id]}</span>
               </button>
             );
           })}
+          <select aria-label="More incident filters" className="rd-more-filters" value={['critical', 'approved', 'assigned'].includes(activeFilter) ? activeFilter : ''} onChange={(event) => event.target.value && onFilterChange?.(event.target.value)}>
+            <option value="">More filters</option>
+            <option value="critical">Critical ({counts.critical})</option>
+            <option value="approved">Approved ({counts.approved})</option>
+            <option value="assigned">Assigned ({counts.assigned})</option>
+          </select>
         </div>
       </div>
 
@@ -88,7 +105,7 @@ const EmergencyQueue = ({
       {error && (
         <div
           role="alert"
-          className="rounded-[20px] bg-[#171717] border border-[#FF8589]/40 p-4 text-xs text-[#FF8589] flex items-center justify-between gap-3"
+          className="rd-queue-error"
         >
           <span>{error}</span>
           <button
@@ -110,20 +127,34 @@ const EmergencyQueue = ({
             />
           ))}
         </div>
-      ) : incidents.length === 0 ? (
-        <div className="rounded-[22px] bg-[#171717] p-6 text-center text-xs sm:text-sm text-[#8E8E8E]">
-          No emergencies match the current filter or search.
+      ) : incidents.length === 0 && allIncidents.length === 0 ? (
+        <div className="rd-quiet-state">
+          <span className="rd-micro-label">{demoMode ? 'DEMO SCENARIO' : 'NO ACTIVE REPORTS'}</span>
+          <h3>{demoMode ? 'Run the response scenario' : 'All quiet in your area'}</h3>
+          <p>{demoMode ? 'Start the clearly simulated scenario to populate incidents, assignments, and the live activity stream.' : 'New reports will appear here as soon as they reach your organization.'}</p>
+          <div className="rd-empty-actions">
+            {demoMode ? (
+              <button type="button" onClick={onOpenDemo}>Run demo scenario</button>
+            ) : (
+              <button type="button" onClick={onInviteVolunteers}>Invite volunteers</button>
+            )}
+            <span className="rd-mono">01 REPORT · 02 REVIEW · 03 RESPOND</span>
+          </div>
         </div>
+      ) : incidents.length === 0 ? (
+        <div className="rd-filter-empty">No incidents match this filter or search.</div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="rd-queue-list">
           {incidents.map((incident) => (
             <EmergencyCard
               key={incident._id}
               incident={incident}
               selected={incident._id === selectedIncidentId}
               onSelect={onSelectIncident}
+              agePulse={agePulse}
             />
           ))}
+          {hasMore && <button type="button" className="rd-load-more" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more incidents'}</button>}
         </div>
       )}
     </section>

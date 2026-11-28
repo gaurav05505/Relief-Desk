@@ -347,12 +347,12 @@ const VolunteerProfileEditor = ({ volunteer, onSaved, onLogout, onSwitchToVictim
         </button>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-2.5">
+      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
         {onSwitchToVictim && (
           <button
             type="button"
             onClick={onSwitchToVictim}
-            className="flex-1 h-11 rounded-full bg-[#171717] text-xs font-medium text-white hover:bg-[#202020] cursor-pointer"
+            className="w-full sm:flex-1 h-11 min-h-[44px] shrink-0 rounded-full bg-[#171717] px-4 text-xs font-medium text-white hover:bg-[#202020] inline-flex items-center justify-center transition cursor-pointer"
           >
             Victim View
           </button>
@@ -360,7 +360,7 @@ const VolunteerProfileEditor = ({ volunteer, onSaved, onLogout, onSwitchToVictim
         <button
           type="button"
           onClick={onLogout}
-          className="flex-1 h-11 rounded-full bg-[#171717] text-xs font-semibold text-[#FF8589] hover:bg-[#202020] cursor-pointer"
+          className="w-full sm:flex-1 h-11 min-h-[44px] shrink-0 rounded-full bg-[#171717] px-4 text-xs font-semibold text-[#FF8589] hover:bg-[#202020] inline-flex items-center justify-center transition cursor-pointer"
         >
           Sign Out
         </button>

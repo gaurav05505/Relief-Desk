@@ -33,11 +33,11 @@ const VolunteerMap = ({
         <>
           <Polyline
             positions={routeLatLngs}
-            pathOptions={{ color: '#E87A3D', weight: 7, opacity: 0.34 }}
+            pathOptions={{ color: '#F1ECE2', weight: 8, opacity: 0.95 }}
           />
           <Polyline
             positions={routeLatLngs}
-            pathOptions={{ color: '#F29452', weight: 2.6, opacity: 0.95 }}
+            pathOptions={{ color: '#121212', weight: 3, opacity: 0.92, dashArray: routeLatLngs.length === 2 ? '7 8' : undefined }}
           />
         </>
       )}
@@ -45,7 +45,7 @@ const VolunteerMap = ({
       {volunteerCoordinates && (
         <UserLocationMarker
           coordinates={volunteerCoordinates}
-          variant="coral"
+          variant="volunteer"
           label="Your current location"
         />
       )}

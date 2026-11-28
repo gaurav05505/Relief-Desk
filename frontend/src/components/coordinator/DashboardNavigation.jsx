@@ -16,9 +16,16 @@ const DashboardNavigation = ({
       {/* Desktop & Tablet horizontal dark sub-navigation aligned with main container */}
       <nav
         aria-label="Coordinator sections"
-        className="hidden sm:block w-full bg-[#111111]"
+        className="rd-command-nav hidden sm:block"
       >
-        <div className="mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8 border-t border-white/[0.06] py-2.5 flex items-center gap-2.5 overflow-x-auto">
+        <div className="rd-command-nav-inner" role="tablist" aria-label="Coordinator workspace tabs" onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+          const index = tabs.indexOf(document.activeElement);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          tabs[next]?.focus();
+        }}>
           {COORDINATOR_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -27,21 +34,16 @@ const DashboardNavigation = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`inline-flex items-center gap-2 shrink-0 h-8 rounded-full px-3.5 text-xs font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8589] ${
-                  active
-                    ? 'bg-[#FF8589] text-[#171717]'
-                    : 'bg-[#1C1C1C] text-[#C8C8C8] hover:bg-[#242424] hover:text-white'
-                }`}
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                className={`rd-command-tab ${active ? 'is-active' : ''}`}
               >
                 <Icon className="w-3.5 h-3.5" strokeWidth={2.1} aria-hidden="true" />
                 <span>{item.label}</span>
                 {item.id === 'activity' && unreadCount > 0 && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold ${
-                      active
-                        ? 'bg-[#171717] text-white'
-                        : 'bg-[#FF8589] text-[#171717]'
-                    }`}
+                    className="rd-tab-count"
                   >
                     {unreadCount}
                   </span>

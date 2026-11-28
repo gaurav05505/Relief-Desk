@@ -9,7 +9,9 @@ const VictimMap = ({
   userCoordinates = null, // [longitude, latitude]
   accuracy = null,
   responderCoordinates = null, // [longitude, latitude] optional live responder
+  responderArrived = false,
   routeLatLngs = null, // Optional genuine road geometry [[lat, lon], ...]
+  zoomCommand = null,
   ariaLabel = 'Victim current location and map',
 }) => {
   const userLatLng = toLatLng(userCoordinates);
@@ -39,17 +41,18 @@ const VictimMap = ({
       center={userLatLng || DEFAULT_MAP_CENTER}
       zoom={15}
       fitPoints={fitPoints}
+      zoomCommand={zoomCommand}
       ariaLabel={ariaLabel}
     >
       {Array.isArray(routeLatLngs) && routeLatLngs.length >= 2 && (
         <>
           <Polyline
             positions={routeLatLngs}
-            pathOptions={{ color: '#E87A3D', weight: 7, opacity: 0.34 }}
+            pathOptions={{ color: '#F1ECE2', weight: 8, opacity: 0.95 }}
           />
           <Polyline
             positions={routeLatLngs}
-            pathOptions={{ color: '#F29452', weight: 2.6, opacity: 0.95 }}
+            pathOptions={{ color: '#121212', weight: 3, opacity: 0.92, dashArray: routeLatLngs.length === 2 ? '7 8' : undefined }}
           />
         </>
       )}
@@ -58,12 +61,11 @@ const VictimMap = ({
         <UserLocationMarker
           coordinates={userCoordinates}
           accuracy={accuracy}
-          variant="coral"
           label="Your current GPS location"
         />
       )}
 
-      {responderVol && <VolunteerMarker volunteer={responderVol} />}
+      {responderVol && <VolunteerMarker volunteer={responderVol} arrived={responderArrived} />}
     </BaseMap>
   );
 };

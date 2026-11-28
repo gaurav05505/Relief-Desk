@@ -2,12 +2,13 @@ import React from 'react';
 
 const STATUS_BADGE_MAP = {
   received: null,
-  processing: 'Processing',
-  volunteer_assigned: 'Assigned',
-  volunteer_location: 'En Route',
-  eta: 'ETA Update',
+  processing: 'Update',
+  volunteer_assigned: 'Help Assigned',
+  volunteer_location: 'On the Way',
+  eta: 'Arrival Update',
+  assistant: 'AI Support',
   coordinator_message: null,
-  resolved: 'Resolved',
+  resolved: 'Completed',
 };
 
 const SystemUpdate = ({ group }) => {

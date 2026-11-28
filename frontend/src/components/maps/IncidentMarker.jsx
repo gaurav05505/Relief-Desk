@@ -17,7 +17,8 @@ export const IncidentDestinationMarker = ({
   label = 'Assigned incident',
 }) => {
   const position = toLatLng(coordinates);
-  const icon = useMemo(() => createDestinationPinIcon(), []);
+  const shortLabel = label?.match(/(?:RD-)?[A-Z0-9]{4,}/i)?.[0] || 'INCIDENT';
+  const icon = useMemo(() => createDestinationPinIcon(shortLabel), [shortLabel]);
   if (!position) return null;
 
   return (
@@ -33,8 +34,9 @@ export const ClusterMarker = ({ cluster, onClick }) => {
       createClusterMarkerIcon({
         count: cluster.items.length,
         hasCritical: cluster.hasCritical,
+        urgency: cluster.worstUrgency,
       }),
-    [cluster.items.length, cluster.hasCritical],
+    [cluster.items.length, cluster.hasCritical, cluster.worstUrgency],
   );
 
   return (
@@ -69,8 +71,9 @@ const IncidentMarker = ({
         color: style.markerColor,
         isCritical: urgencyKey === 'critical',
         isSelected,
+        reportCount: incident.reportCount || incident.aiExtraction?.reports?.length || 1,
       }),
-    [style.markerColor, urgencyKey, isSelected],
+    [style.markerColor, urgencyKey, isSelected, incident.reportCount, incident.aiExtraction?.reports?.length],
   );
 
   if (!position || !incident) return null;

@@ -51,22 +51,12 @@ const LocationMapCard = ({
         )}
       </div>
 
-      <div className="relative w-full h-[134px] sm:h-[164px] lg:h-[220px] rounded-[16px] overflow-hidden bg-[#151618] border border-white/[0.04]">
+      <div className="relative w-full h-[220px] sm:h-[260px] lg:h-[360px] rounded-[16px] overflow-hidden bg-[#151618] border border-white/[0.04]">
         <VictimMap
           userCoordinates={coordinates}
           accuracy={accuracy}
           ariaLabel="Interactive OpenStreetMap showing your current location"
         />
-
-        {/* Subtle top-left dark map overlay chips matching reference */}
-        <div
-          aria-hidden="true"
-          className="absolute top-2.5 left-2.5 z-[450] flex flex-col gap-1 pointer-events-none"
-        >
-          <span className="w-10 h-3 rounded bg-[#1F2125]/90 border border-white/10" />
-          <span className="w-8 h-3 rounded bg-[#1F2125]/90 border border-white/10" />
-          <span className="w-9 h-3 rounded bg-[#1F2125]/90 border border-white/10" />
-        </div>
 
         {(gpsAttached || hasCoords) && (
           <div className="absolute bottom-2 left-2.5 z-[450] px-2.5 py-0.5 rounded-full bg-[#171717]/90 border border-[#FF8589]/40 text-[10px] font-medium text-[#FF8589] pointer-events-none">

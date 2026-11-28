@@ -3,12 +3,14 @@ import { MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from './mapIcons';
 
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION =
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 const MapController = ({
   fitPoints = [],
+  focusPoint = null,
+  focusKey = null,
   center = null,
   zoom = DEFAULT_MAP_ZOOM,
   zoomCommand = null,
@@ -16,9 +18,13 @@ const MapController = ({
 }) => {
   const map = useMap();
   const lastFitKeyRef = useRef('');
+  const lastFocusKeyRef = useRef(null);
   const lastCmdIdRef = useRef(0);
+  const userMovedRef = useRef(false);
 
   useMapEvents({
+    dragstart: () => { userMovedRef.current = true; },
+    zoomstart: () => { userMovedRef.current = true; },
     zoomend: () => {
       onZoomChange?.(map.getZoom());
     },
@@ -47,6 +53,7 @@ const MapController = ({
     const fitKey = valid.map((p) => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join('|');
     if (fitKey === lastFitKeyRef.current) return;
     lastFitKeyRef.current = fitKey;
+    if (userMovedRef.current) return;
 
     if (valid.length >= 2) {
       const bounds = L.latLngBounds(valid);
@@ -60,6 +67,12 @@ const MapController = ({
     }
   }, [fitPoints, center, zoom, map]);
 
+  useEffect(() => {
+    if (!focusPoint || focusKey === null || focusKey === lastFocusKeyRef.current) return;
+    lastFocusKeyRef.current = focusKey;
+    map.setView(focusPoint, Math.max(map.getZoom(), 15), { animate: true, duration: 0.45 });
+  }, [focusPoint, focusKey, map]);
+
   // Respond to custom external +/-/reset header buttons
   useEffect(() => {
     if (!zoomCommand || zoomCommand.id === lastCmdIdRef.current) return;
@@ -70,6 +83,7 @@ const MapController = ({
     } else if (zoomCommand.type === 'out') {
       map.zoomOut();
     } else if (zoomCommand.type === 'reset') {
+      userMovedRef.current = false;
       const valid = (fitPoints || []).filter(
         (pt) => Array.isArray(pt) && pt.length === 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]),
       );
@@ -90,6 +104,8 @@ const BaseMap = ({
   center = DEFAULT_MAP_CENTER,
   zoom = DEFAULT_MAP_ZOOM,
   fitPoints = [],
+  focusPoint = null,
+  focusKey = null,
   zoomCommand = null,
   onZoomChange,
   interactive = true,
@@ -100,7 +116,7 @@ const BaseMap = ({
 
   return (
     <div
-      className="relative w-full h-full bg-[#151618]"
+      className={`relative w-full h-full bg-[var(--dark)] ${tileError ? 'rd-map-tiles-failed' : ''}`}
       aria-label={ariaLabel}
     >
       <MapContainer
@@ -116,16 +132,17 @@ const BaseMap = ({
         className="w-full h-full rd-leaflet-container z-0"
       >
         <TileLayer
-          url={OSM_TILE_URL}
-          attribution={OSM_ATTRIBUTION}
+          url={TILE_URL}
+          attribution={TILE_ATTRIBUTION}
           maxZoom={18}
           eventHandlers={{
             tileerror: () => setTileError(true),
-            tileload: () => setTileError(false),
           }}
         />
         <MapController
           fitPoints={fitPoints}
+          focusPoint={focusPoint}
+          focusKey={focusKey}
           center={center}
           zoom={zoom}
           zoomCommand={zoomCommand}
@@ -135,8 +152,8 @@ const BaseMap = ({
       </MapContainer>
 
       {tileError && (
-        <div className="pointer-events-none absolute top-2 right-2 z-[450] rounded-full bg-[#171717]/90 border border-white/10 px-2 py-0.5 text-[9.5px] text-[#8E8E8E]">
-          Map tiles offline
+          <div className="pointer-events-none absolute top-2 right-2 z-[450] rounded-sm bg-[#121212]/90 border border-[#F1ECE2]/30 px-2 py-1 font-mono text-[9px] tracking-wide text-[#F1ECE2]">
+          MAP TILES UNAVAILABLE · LOCATION STILL SHARED
         </div>
       )}
     </div>
