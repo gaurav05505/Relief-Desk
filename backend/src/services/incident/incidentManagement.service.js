@@ -17,6 +17,7 @@ import { notifyIncidentEvent } from '../notification/notificationDispatch.servic
 import { buildIncidentFulfillmentSummary } from './resourceFulfillment.service.js';
 import { AUDIT_ACTIONS } from '../../models/AuditLog.model.js';
 import { createAuditLog } from '../audit/auditLog.service.js';
+import { emitVictimIncidentUpdate } from '../../realtime/victimUpdates.js';
 
 const URGENCY_RANK = {
     low: 1,
@@ -935,6 +936,16 @@ export const reviewIncident = async ({
         },
     });
 
+    if (normalizedReviewStatus === 'approved') {
+        await emitVictimIncidentUpdate({
+            incidentId: incident._id,
+            orgId: incident.orgId,
+            type: 'processing',
+            stage: 'coordinator_reviewed',
+            text: 'Coordinator approved response.',
+        });
+    }
+
     return loadIncidentDetailsContext(incident);
 };
 
@@ -1406,6 +1417,17 @@ export const updateIncidentStatus = async ({
             ...(reason ? { reason } : {}),
         },
     });
+
+    if (targetStatus === 'resolved') {
+        await emitVictimIncidentUpdate({
+            incidentId: updated._id,
+            orgId: updated.orgId,
+            type: 'resolved',
+            stage: 'incident_resolved',
+            text: 'Incident marked as resolved by Coordinator.',
+            etaMinutes: 0,
+        });
+    }
 
     await createAuditLog(
         {

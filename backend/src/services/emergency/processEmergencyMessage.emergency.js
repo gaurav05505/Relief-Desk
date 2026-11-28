@@ -10,6 +10,91 @@ import {
     createAuditLog,
     sanitizeAuditText,
 } from '../audit/auditLog.service.js';
+import {
+    emitVictimStage,
+    handleDemoMessageProcessed,
+    isDemoSimulationRunningForOrg,
+} from '../demo/simulation.service.js';
+
+const parseExplicitCount = (text, terms) => {
+    const numberWords = {
+        one: 1,
+        two: 2,
+        three: 3,
+        four: 4,
+        five: 5,
+        six: 6,
+        seven: 7,
+        eight: 8,
+        nine: 9,
+        ten: 10,
+    };
+    const termPattern = terms.join('|');
+    const match = text.match(
+        new RegExp(`\\b(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:people\\s+)?(?:${termPattern})\\b`, 'i')
+    );
+    if (!match) return null;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) ? parsed : numberWords[match[1].toLowerCase()] ?? null;
+};
+
+const buildDemoFallbackExtraction = (rawText, locationText) => {
+    const text = rawText.trim();
+    const lower = text.toLowerCase();
+    const category = /flood|flooding|water rising|submerged/.test(lower)
+        ? 'flood'
+        : /fire|burning|smoke/.test(lower)
+          ? 'fire'
+          : /earthquake|earth shaking/.test(lower)
+            ? 'earthquake'
+            : /cyclone|hurricane|storm/.test(lower)
+              ? 'cyclone'
+              : /landslide|mudslide/.test(lower)
+                ? 'landslide'
+                : /crash|collision|accident/.test(lower)
+                  ? 'accident'
+                  : /injur|bleeding|pain|sick|medical|unconscious/.test(lower)
+                    ? 'medical'
+                    : 'other';
+    const trapped = parseExplicitCount(lower, ['trapped', 'stuck', 'stranded']);
+    const injuries = parseExplicitCount(lower, ['injured', 'injuries', 'wounded']);
+    const numberOfPeople = parseExplicitCount(lower, ['people', 'persons', 'victims']);
+    const urgentNeeds = [
+        ['boat|raft', 'boat'],
+        ['water|drinking water', 'drinking water'],
+        ['food', 'food'],
+        ['medical|first aid|medicine', 'medical aid'],
+        ['shelter', 'shelter'],
+        ['rescue|evacuat', 'rescue'],
+    ]
+        .filter(([pattern]) => new RegExp(pattern).test(lower))
+        .map(([, need]) => need);
+    const isCritical =
+        trapped > 0 || /drown|life.threat|unconscious|immediate danger|critical/.test(lower);
+    const mentioned = typeof locationText === 'string' && locationText.trim()
+        ? locationText.trim()
+        : null;
+
+    return {
+        situation: text.slice(0, 500),
+        category,
+        number_of_people: numberOfPeople,
+        trapped,
+        injuries,
+        urgency: isCritical ? 'critical' : 'high',
+        urgent_needs: [...new Set(urgentNeeds)],
+        location: {
+            mentioned,
+            is_specific: Boolean(mentioned),
+            latitude: null,
+            longitude: null,
+            location_confidence: mentioned ? 'low' : 'none',
+        },
+        additional_info: null,
+        summary: text.slice(0, 300),
+        confidence: 0.25,
+    };
+};
 
 export const processEmergencyMessage = async (messageId, deps = {}) => {
     if (!mongoose.isValidObjectId(messageId)) {
@@ -60,14 +145,38 @@ export const processEmergencyMessage = async (messageId, deps = {}) => {
         const organization = await OrganizationModel.findById(
             claimedMessage.orgId
         )
-            .select('_id name slug region mapCenter')
+            .select('_id name slug region mapCenter isDemo')
             .lean();
 
         if (!organization) {
             throw new Error('Organization not found for message');
         }
 
-        const extractedData = await extractFn(claimedMessage.rawText);
+        if (!organization.isDemo || isDemoSimulationRunningForOrg(organization._id)) {
+            emitVictimStage({
+                sessionId: claimedMessage.sessionId,
+                type: 'processing',
+                stage: 'ai_processing',
+                text: 'AI processing.',
+            });
+        }
+
+        let extractedData;
+        try {
+            extractedData = await extractFn(claimedMessage.rawText);
+        } catch (error) {
+            if (!organization.isDemo || !isDemoSimulationRunningForOrg(organization._id)) {
+                throw error;
+            }
+            console.warn(
+                '[Demo Simulation] AI extraction failed; using conservative local extraction:',
+                error?.message || 'Unknown AI extraction error'
+            );
+            extractedData = buildDemoFallbackExtraction(
+                claimedMessage.rawText,
+                claimedMessage.locationText
+            );
+        }
 
         const explicitCoords = claimedMessage.victimLocation?.coordinates;
         const hasExplicitVictimCoords =
@@ -143,6 +252,31 @@ export const processEmergencyMessage = async (messageId, deps = {}) => {
         console.log(
             `Emergency message processed successfully: ${messageId} (${triageResult.outcome})`
         );
+
+        if (!organization.isDemo && updatedMessage.incidentId && claimedMessage.sessionId) {
+            emitVictimStage({
+                sessionId: claimedMessage.sessionId,
+                type: 'processing',
+                stage: 'incident_created',
+                text: 'Incident created and routed to Coordinator.',
+                incidentId: updatedMessage.incidentId,
+                incidentLocation:
+                    locationResult?.hasReliableCoordinates &&
+                    typeof locationResult.longitude === 'number' &&
+                    typeof locationResult.latitude === 'number'
+                        ? {
+                              longitude: locationResult.longitude,
+                              latitude: locationResult.latitude,
+                          }
+                        : null,
+            });
+        }
+
+        handleDemoMessageProcessed({
+            message: updatedMessage,
+            organization,
+            triageResult,
+        });
 
         await createAuditLog(
             {

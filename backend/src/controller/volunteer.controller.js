@@ -20,6 +20,7 @@ import {
     volunteerLoginSchema,
 } from '../validators/volunteer.validator.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.model.js';
+import { emitVictimIncidentUpdate } from '../realtime/victimUpdates.js';
 import {
     createAuditLog,
     createAuditLogs,
@@ -150,6 +151,7 @@ const formatVolunteer = (volunteer) => {
         location: volunteer.location,
         locationText: volunteer.locationText || '',
         availability: volunteer.availability,
+        isSimulated: Boolean(volunteer.isSimulated),
         activeAssignmentId: volunteer.activeAssignmentId || null,
         needsAssistance: Boolean(volunteer.needsAssistance),
         locationUpdatedAt: volunteer.locationUpdatedAt || null,
@@ -904,6 +906,27 @@ export const updateVolunteerProfile = async (req, res) => {
                     locationUpdatedAt: volunteer.locationUpdatedAt?.toISOString() || new Date().toISOString(),
                 },
             });
+
+            if (volunteer.activeAssignmentId) {
+                const activeAsg = await Assignment.findById(volunteer.activeAssignmentId)
+                    .select('incidentId status')
+                    .lean();
+                if (activeAsg && ['accepted', 'in_progress'].includes(activeAsg.status)) {
+                    await emitVictimIncidentUpdate({
+                        incidentId: activeAsg.incidentId,
+                        orgId: resolvedOrgId,
+                        type: 'volunteer_location',
+                        stage: 'volunteer_en_route',
+                        text: `Volunteer location updated: ${volunteer.name}.`,
+                        assignmentId: activeAsg._id,
+                        volunteerName: volunteer.name,
+                        responderLocation: {
+                            longitude: payload.location.longitude,
+                            latitude: payload.location.latitude,
+                        },
+                    });
+                }
+            }
         }
 
         await createAuditLog(

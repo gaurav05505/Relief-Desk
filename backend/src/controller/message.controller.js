@@ -1,22 +1,74 @@
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import Organization from '../models/Organization.model.js';
 import Incident from '../models/Incident.model.js';
 import Message from '../models/Message.model.js';
 import emergencyQueue from '../queues/emergency.queue.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.model.js';
 import { createAuditLog } from '../services/audit/auditLog.service.js';
+import Assignment from '../models/Assignment.model.js';
+import ResourceFulfillment from '../models/ResourceFulfillment.model.js';
+import {
+    DEMO_ORG_SLUG,
+    ensureDemoOrganization,
+    isDemoEnvironmentEnabled,
+} from '../services/demo/demoSeed.service.js';
+import {
+    emitVictimStage,
+    getSimulationStatus,
+    isDemoSimulationRunningForOrg,
+} from '../services/demo/simulation.service.js';
+import { generateVictimChatReply } from '../services/ai/victimChat.ai.js';
 
 export const getPublicOrgContext = async (req, res) => {
     try {
         const rawSlug = typeof req.query?.orgSlug === 'string'
             ? req.query.orgSlug.trim().toLowerCase()
             : '';
+        const rawOrgId = typeof req.query?.orgId === 'string'
+            ? req.query.orgId.trim()
+            : '';
 
-        const query = rawSlug ? { slug: rawSlug } : {};
-        const org = await Organization.findOne(query)
-            .sort({ createdAt: 1 })
-            .select('name slug region mapCenter')
-            .lean();
+        if (
+            (rawSlug === DEMO_ORG_SLUG || req.query?.demo === 'true') &&
+            isDemoEnvironmentEnabled()
+        ) {
+            const { organization } = await ensureDemoOrganization();
+            return res.status(200).json({
+                success: true,
+                data: {
+                    name: organization.name,
+                    slug: organization.slug,
+                    region: organization.region || null,
+                    mapCenter: organization.mapCenter || null,
+                    isDemo: true,
+                },
+            });
+        }
+
+        let org = null;
+        if (rawSlug) {
+            org = await Organization.findOne({ slug: rawSlug })
+                .select('name slug region mapCenter isDemo')
+                .lean();
+        } else if (rawOrgId && mongoose.isValidObjectId(rawOrgId)) {
+            org = await Organization.findById(rawOrgId)
+                .select('name slug region mapCenter isDemo')
+                .lean();
+        }
+
+        if (!org && !rawSlug) {
+            org = await Organization.findOne({ isDemo: { $ne: true } })
+                .sort({ createdAt: -1 })
+                .select('name slug region mapCenter isDemo')
+                .lean();
+            if (!org) {
+                org = await Organization.findOne({})
+                    .sort({ createdAt: -1 })
+                    .select('name slug region mapCenter isDemo')
+                    .lean();
+            }
+        }
 
         if (!org) {
             return res.status(404).json({
@@ -32,6 +84,7 @@ export const getPublicOrgContext = async (req, res) => {
                 slug: org.slug,
                 region: org.region || null,
                 mapCenter: org.mapCenter || null,
+                isDemo: Boolean(org.isDemo),
             },
         });
     } catch (error) {
@@ -39,6 +92,32 @@ export const getPublicOrgContext = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: 'Unable to load organization context.',
+        });
+    }
+};
+
+export const listPublicOrganizations = async (req, res) => {
+    try {
+        const orgs = await Organization.find({})
+            .sort({ isDemo: 1, createdAt: -1 })
+            .limit(30)
+            .select('name slug region isDemo')
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            data: orgs.map((org) => ({
+                name: org.name,
+                slug: org.slug,
+                region: org.region || null,
+                isDemo: Boolean(org.isDemo),
+            })),
+        });
+    } catch (error) {
+        console.error('List public organizations error:', error.message);
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to load organizations.',
         });
     }
 };
@@ -89,7 +168,7 @@ export const submitMessage = async (req, res) => {
 
         const organization = await Organization.findOne({
             slug: orgSlug.trim().toLowerCase(),
-        }).select('_id');
+        }).select('_id isDemo');
 
         if (!organization) {
             return res.status(404).json({
@@ -239,6 +318,15 @@ export const submitMessage = async (req, res) => {
             });
         }
 
+        if (!organization.isDemo || isDemoSimulationRunningForOrg(organization._id)) {
+            emitVictimStage({
+                sessionId: message.sessionId,
+                type: 'received',
+                stage: 'request_received',
+                text: 'Request received.',
+            });
+        }
+
         return res.status(201).json({
             success: true,
             message: 'Message received successfully.',
@@ -291,6 +379,177 @@ export const getMessage = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: 'Unable to retrieve messages.',
+        });
+    }
+};
+
+export const getSessionStatus = async (req, res) => {
+    try {
+        const raw = req.params?.sessionId;
+        const sessionId = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+        if (!sessionId || !/^[a-f0-9]{64}$/.test(sessionId)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Valid session ID is required.',
+            });
+        }
+
+        const msg = await Message.findOne({ sessionId })
+            .select('status triageOutcome incidentId orgId createdAt')
+            .lean();
+
+        if (!msg) {
+            return res.status(404).json({
+                success: false,
+                message: 'Session not found.',
+            });
+        }
+
+        let incident = null;
+        let assignment = null;
+        let fulfillment = null;
+
+        if (msg.incidentId) {
+            incident = await Incident.findById(msg.incidentId)
+                .select('status reviewStatus urgency summary locationText location assignedVolunteerId')
+                .lean();
+
+            assignment = await Assignment.findOne({
+                incidentId: msg.incidentId,
+                status: { $in: ['pending', 'accepted', 'in_progress', 'completed'] },
+            })
+                .sort({ assignedAt: -1 })
+                .populate('volunteerId', 'name location availability isSimulated')
+                .lean();
+
+            fulfillment = await ResourceFulfillment.findOne({
+                incidentId: msg.incidentId,
+            })
+                .sort({ createdAt: -1 })
+                .select('resourceType quantity unit status verifiedAt')
+                .lean();
+        }
+
+        const volCoords = assignment?.volunteerId?.location?.coordinates;
+        return res.status(200).json({
+            success: true,
+            data: {
+                sessionId,
+                messageStatus: msg.status,
+                triageOutcome: msg.triageOutcome,
+                incident: incident
+                    ? {
+                          id: incident._id,
+                          status: incident.status,
+                          reviewStatus: incident.reviewStatus,
+                          summary: incident.summary,
+                          incidentLocation:
+                              incident.location?.coordinates?.length === 2
+                                  ? {
+                                        longitude: incident.location.coordinates[0],
+                                        latitude: incident.location.coordinates[1],
+                                    }
+                                  : null,
+                      }
+                    : null,
+                assignment: assignment
+                    ? {
+                          id: assignment._id,
+                          status: assignment.status,
+                          volunteerName: assignment.volunteerId?.name || null,
+                          isSimulated: Boolean(assignment.volunteerId?.isSimulated),
+                          responderLocation:
+                              Array.isArray(volCoords) && volCoords.length === 2
+                                  ? { longitude: volCoords[0], latitude: volCoords[1] }
+                                  : null,
+                      }
+                    : null,
+                fulfillment: fulfillment || null,
+            },
+        });
+    } catch (error) {
+        console.error('Session status error:', error.message);
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to retrieve session status.',
+        });
+    }
+};
+
+export const chatWithSessionAssistant = async (req, res) => {
+    try {
+        const raw = req.params?.sessionId;
+        const sessionId = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+        if (!sessionId || !/^[a-f0-9]{64}$/.test(sessionId)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Valid session ID is required.',
+            });
+        }
+
+        const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+        if (!rawMessage) {
+            return res.status(400).json({
+                success: false,
+                message: 'Message text is required.',
+            });
+        }
+        if (rawMessage.length > 1500) {
+            return res.status(400).json({
+                success: false,
+                message: 'Message cannot exceed 1500 characters.',
+            });
+        }
+
+        const msg = await Message.findOne({ sessionId })
+            .select('orgId incidentId rawText status')
+            .lean();
+
+        if (!msg) {
+            return res.status(404).json({
+                success: false,
+                message: 'Session not found.',
+            });
+        }
+
+        const [organization, incident] = await Promise.all([
+            Organization.findById(msg.orgId).select('name slug isDemo').lean(),
+            msg.incidentId
+                ? Incident.findById(msg.incidentId)
+                      .select('category urgency status reviewStatus summary locationText location')
+                      .lean()
+                : null,
+        ]);
+
+        let assignment = null;
+        if (msg.incidentId) {
+            assignment = await Assignment.findOne({
+                incidentId: msg.incidentId,
+                status: { $in: ['pending', 'accepted', 'in_progress', 'completed'] },
+            })
+                .sort({ assignedAt: -1 })
+                .populate('volunteerId', 'name location availability isSimulated')
+                .lean();
+        }
+
+        const result = await generateVictimChatReply({
+            organization,
+            incident,
+            assignment,
+            volunteer: assignment?.volunteerId || null,
+            messageText: rawMessage,
+            history: req.body?.history,
+        });
+
+        return res.status(200).json({
+            success: true,
+            data: result,
+        });
+    } catch (error) {
+        console.error('Victim AI chat error:', error.message);
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to generate assistant reply right now.',
         });
     }
 };

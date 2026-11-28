@@ -57,6 +57,11 @@ const volunteerSchema = new mongoose.Schema(
       default: '',
     },
 
+    isSimulated: {
+      type: Boolean,
+      default: false,
+    },
+
     location: {
       type: {
         type: String,

@@ -34,6 +34,10 @@ const OrganizationSchema = new mongoose.Schema({
         required: true,
       },
     },
+    isDemo: {
+      type: Boolean,
+      default: false,
+    },
 } , { timestamps: true })
 
 export default mongoose.model('Organization', OrganizationSchema);

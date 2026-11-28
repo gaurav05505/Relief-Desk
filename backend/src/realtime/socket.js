@@ -9,6 +9,8 @@ let ioInstance = null;
 
 export const getUserRoom = (userId) => `user:${userId.toString()}`;
 export const getOrgRoom = (orgId) => `org:${orgId.toString()}`;
+export const getVictimSessionRoom = (sessionId) =>
+    `victim:${String(sessionId).trim().toLowerCase()}`;
 
 const isValidCoordinatePair = (longitude, latitude) =>
     typeof longitude === 'number' &&
@@ -25,6 +27,15 @@ export const emitToOrgRoom = ({ orgId, event, payload, io = ioInstance }) => {
         return { emitted: false };
     }
     const room = getOrgRoom(orgId);
+    io.to(room).emit(event, payload);
+    return { emitted: true, room };
+};
+
+export const emitToVictimSession = ({ sessionId, event, payload, io = ioInstance }) => {
+    if (!io || !sessionId || !/^[a-f0-9]{64}$/i.test(String(sessionId).trim())) {
+        return { emitted: false };
+    }
+    const room = getVictimSessionRoom(sessionId);
     io.to(room).emit(event, payload);
     return { emitted: true, room };
 };
@@ -49,6 +60,14 @@ export const authenticateSocket = async (socket, next) => {
     try {
         const token = extractHandshakeToken(socket);
         if (!token) {
+            const rawSessionId = socket.handshake?.auth?.sessionId;
+            const sessionId =
+                typeof rawSessionId === 'string' ? rawSessionId.trim().toLowerCase() : '';
+            if (sessionId && /^[a-f0-9]{64}$/.test(sessionId)) {
+                socket.victimSessionId = sessionId;
+                socket.user = null;
+                return next();
+            }
             return next(new Error('Authentication required'));
         }
 
@@ -102,6 +121,11 @@ export const initSocketServer = (httpServer, options = {}) => {
     io.use(authenticateSocket);
 
     io.on('connection', async (socket) => {
+        if (!socket.user && socket.victimSessionId) {
+            await socket.join(getVictimSessionRoom(socket.victimSessionId));
+            return;
+        }
+
         const user = socket.user;
         const userRoom = getUserRoom(user._id);
 

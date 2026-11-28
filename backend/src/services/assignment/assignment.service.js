@@ -3,6 +3,7 @@ import Assignment, {
     ACTIVE_ASSIGNMENT_STATUSES,
 } from '../../models/Assignment.model.js';
 import Incident from '../../models/Incident.model.js';
+import Organization from '../../models/Organization.model.js';
 import Volunteer from '../../models/Volunteer.model.js';
 import {
     deriveIncidentRequirements,
@@ -16,6 +17,10 @@ import {
 import { notifyAssignmentLifecycleEvent } from '../notification/notificationDispatch.service.js';
 import { AUDIT_ACTIONS } from '../../models/AuditLog.model.js';
 import { createAuditLog } from '../audit/auditLog.service.js';
+import {
+    emitVictimIncidentUpdate,
+    toGeoPointObject,
+} from '../../realtime/victimUpdates.js';
 
 export class AssignmentError extends Error {
     constructor(message, statusCode = 400) {
@@ -383,6 +388,24 @@ export const createAssignment = async (
         );
     }
 
+    // Prevent multiple active assignments for a single-rescuer emergency
+    const requiredAdditional =
+        incident.volunteerRequirement?.estimatedAdditionalVolunteers;
+    if (!requiredAdditional || requiredAdditional <= 1) {
+        const anyActiveForIncident = await Assignment.findOne({
+            incidentId,
+            status: { $in: ACTIVE_ASSIGNMENT_STATUSES },
+        })
+            .select('_id volunteerId status')
+            .lean();
+        if (anyActiveForIncident) {
+            throw new AssignmentError(
+                'Incident already has an active volunteer assignment',
+                409
+            );
+        }
+    }
+
     if (volunteer.needsAssistance) {
         throw new AssignmentError(
             'Volunteer currently needs assistance and cannot be assigned',
@@ -460,6 +483,18 @@ export const createAssignment = async (
             priority: 'normal',
             notifyCoordinators: true,
             idempotencyKeyPrefix: `asg:${assignment._id}:created`,
+        });
+
+        await emitVictimIncidentUpdate({
+            incidentId: incident._id,
+            orgId: assignment.orgId,
+            type: 'volunteer_assigned',
+            stage: 'volunteer_assigned',
+            text: `Volunteer assigned: ${volunteer.name}.`,
+            assignmentId: assignment._id,
+            volunteerName: volunteer.name,
+            incidentLocation: toGeoPointObject(incident.location?.coordinates),
+            responderLocation: toGeoPointObject(volunteer.location?.coordinates),
         });
 
         await createAuditLog(
@@ -613,6 +648,17 @@ export const respondToAssignment = async (
             priority: 'normal',
             notifyCoordinators: true,
             idempotencyKeyPrefix: `asg:${updated._id}:accepted`,
+        });
+
+        await emitVictimIncidentUpdate({
+            incidentId: updated.incidentId,
+            orgId: updated.orgId,
+            type: 'volunteer_assigned',
+            stage: 'assignment_accepted',
+            text: `Volunteer accepted assignment (${volunteer.name}).`,
+            assignmentId: updated._id,
+            volunteerName: volunteer.name,
+            responderLocation: toGeoPointObject(volunteer.location?.coordinates),
         });
 
         await createAuditLog(
@@ -777,6 +823,17 @@ export const startAssignment = async (
         notifyCoordinators: true,
         metadata: { fromStatus: 'accepted', toStatus: 'in_progress' },
         idempotencyKeyPrefix: `asg:${updated._id}:started`,
+    });
+
+    await emitVictimIncidentUpdate({
+        incidentId: updated.incidentId,
+        orgId: updated.orgId,
+        type: 'volunteer_location',
+        stage: 'volunteer_en_route',
+        text: `Volunteer en route: ${volunteer.name}.`,
+        assignmentId: updated._id,
+        volunteerName: volunteer.name,
+        responderLocation: toGeoPointObject(volunteer.location?.coordinates),
     });
 
     await createAuditLog(
@@ -971,7 +1028,36 @@ export const completeAssignment = async (
         );
     }
 
-    await recalculateIncidentVolunteerRequirements(assignment.incidentId);
+    const recalculated = await recalculateIncidentVolunteerRequirements(assignment.incidentId);
+
+    if (otherActiveCount === 0) {
+        const incAfterRecalc = await Incident.findById(assignment.incidentId)
+            .select('status orgId resourceShortages volunteerRequirement')
+            .lean();
+        const remainingVols =
+            recalculated?.volunteerRequirement?.remaining ??
+            incAfterRecalc?.volunteerRequirement?.remaining ??
+            0;
+        const hasRemainingShortages = Array.isArray(incAfterRecalc?.resourceShortages)
+            ? incAfterRecalc.resourceShortages.some((s) => (s.remainingQuantity || 0) > 0)
+            : false;
+
+        if (remainingVols <= 0 && !hasRemainingShortages) {
+            const orgDoc = await Organization.findById(assignment.orgId)
+                .select('isDemo')
+                .lean();
+            if (!orgDoc?.isDemo) {
+                await Incident.updateOne(
+                    {
+                        _id: assignment.incidentId,
+                        orgId: assignment.orgId,
+                        status: { $in: ['open', 'active', 'dispatched', 'awaiting_volunteer'] },
+                    },
+                    { $set: { status: 'resolved' } }
+                );
+            }
+        }
+    }
 
     console.log(`[Assignment] Completed ${updated._id} by volunteer ${volunteer._id}`);
 
@@ -991,6 +1077,17 @@ export const completeAssignment = async (
         priority: 'normal',
         notifyCoordinators: true,
         idempotencyKeyPrefix: `asg:${updated._id}:completed`,
+    });
+
+    await emitVictimIncidentUpdate({
+        incidentId: updated.incidentId,
+        orgId: updated.orgId,
+        type: 'processing',
+        stage: 'rescue_completed',
+        text: `Rescue operation completed by ${volunteer.name}.`,
+        assignmentId: updated._id,
+        volunteerName: volunteer.name,
+        etaMinutes: 0,
     });
 
     await createAuditLog(

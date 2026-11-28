@@ -8,6 +8,7 @@ import Volunteer from '../../models/Volunteer.model.js';
 import { notifyResourceFulfillmentEvent } from '../notification/notificationDispatch.service.js';
 import { AUDIT_ACTIONS } from '../../models/AuditLog.model.js';
 import { createAuditLog } from '../audit/auditLog.service.js';
+import { emitVictimIncidentUpdate } from '../../realtime/victimUpdates.js';
 import { normalizeResourceName } from './resourceGap.service.js';
 import {
     estimateVolunteerRequirements,
@@ -383,6 +384,15 @@ export const createResourceFulfillment = async ({
         idempotencyKeyPrefix: `fulfillment:${created._id}:reported`,
     });
 
+    await emitVictimIncidentUpdate({
+        incidentId: incident._id,
+        orgId: created.orgId,
+        type: 'processing',
+        stage: 'awaiting_fulfillment_verification',
+        text: 'Awaiting fulfillment verification.',
+        assignmentId: created.assignmentId || null,
+    });
+
     await createAuditLog(
         {
             orgId: created.orgId,
@@ -648,6 +658,16 @@ export const verifyResourceFulfillment = async ({
         priority: 'normal',
         notifySubmitter: true,
         idempotencyKeyPrefix: `fulfillment:${claimed._id}:verified`,
+    });
+
+    await emitVictimIncidentUpdate({
+        incidentId: incident._id,
+        orgId: claimed.orgId,
+        type: 'resolved',
+        stage: 'fulfillment_verified',
+        text: 'Fulfillment verified by Coordinator.',
+        assignmentId: claimed.assignmentId || null,
+        etaMinutes: 0,
     });
 
     await createAuditLog(

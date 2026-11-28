@@ -29,6 +29,10 @@ const userSchema = new mongoose.Schema(
                 ref: 'Organization',
             },
         ],
+        isSimulated: {
+            type: Boolean,
+            default: false,
+        },
 
     }, 
     {timestamps: true}

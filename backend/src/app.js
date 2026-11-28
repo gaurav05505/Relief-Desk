@@ -8,6 +8,7 @@ import incidentRoutes from './routes/incident.routes.js';
 import resourceFulfillmentRoutes from './routes/resourceFulfillment.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import auditLogRoutes from './routes/auditLog.routes.js';
+import demoRoutes from './routes/demo.routes.js';
 import { attachRequestContext } from './middleware/requestContext.middleware.js';
 import { errorHandler } from './middleware/error.middleware.js';
 
@@ -30,6 +31,7 @@ app.use('/api/incidents/:incidentId/fulfillments', resourceFulfillmentRoutes);
 app.use('/api/incidents', incidentRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/audit-logs', auditLogRoutes);
+app.use('/api/demo', demoRoutes);
 
 app.use(errorHandler);
 
