@@ -98,7 +98,8 @@ export const getPublicOrgContext = async (req, res) => {
 
 export const listPublicOrganizations = async (req, res) => {
     try {
-        const orgs = await Organization.find({})
+        const filter = isDemoEnvironmentEnabled() ? {} : { isDemo: { $ne: true } };
+        const orgs = await Organization.find(filter)
             .sort({ isDemo: 1, createdAt: -1 })
             .limit(30)
             .select('name slug region isDemo')
@@ -174,6 +175,13 @@ export const submitMessage = async (req, res) => {
             return res.status(404).json({
                 success: false,
                 message: 'Organization not found.',
+            });
+        }
+
+        if (organization.isDemo && !isDemoEnvironmentEnabled()) {
+            return res.status(403).json({
+                success: false,
+                message: 'Demo organization is disabled in production.',
             });
         }
 

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import http from 'http';
 import mongoose from 'mongoose';
+import { validateEnvironment } from './src/config/env.config.js';
 import { connectDb } from './src/db/database.db.js';
 import app from './src/app.js';
 import redisConnection from './src/config/redis.config.js';
@@ -78,6 +79,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 const startServer = async () => {
     try {
+        validateEnvironment();
         await connectDb();
 
         if (!emergencyWorker) {

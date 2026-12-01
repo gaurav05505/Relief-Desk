@@ -12,7 +12,7 @@ import { authenticate, authorize } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
-// Dev-only demo bootstrap (blocked in production unless ENABLE_DEMO_SIMULATION=true)
+// Dev-only demo bootstrap (strictly disabled in production)
 router.post('/enter-coordinator', enterDemoCoordinatorHandler);
 
 // All simulation controls require coordinator/admin authorization

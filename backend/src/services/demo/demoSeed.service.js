@@ -116,11 +116,16 @@ const DEMO_VOLUNTEERS = [
 ];
 
 export const isDemoEnvironmentEnabled = () => {
-    if (process.env.NODE_ENV !== 'production') return true;
-    return process.env.ENABLE_DEMO_SIMULATION === 'true';
+    if (process.env.NODE_ENV === 'production') return false;
+    return process.env.ENABLE_DEMO_SIMULATION !== 'false';
 };
 
 export const ensureDemoOrganization = async () => {
+    if (!isDemoEnvironmentEnabled()) {
+        const error = new Error('Demo organization seeding is disabled in production');
+        error.statusCode = 403;
+        throw error;
+    }
     let org = await Organization.findOne({ slug: DEMO_ORG_SLUG });
     if (!org) {
         org = await Organization.create({
@@ -213,6 +218,11 @@ export const getDemoVolunteerBaseSpec = (phone) =>
     DEMO_VOLUNTEERS.find((v) => v.phone === phone) || null;
 
 export const resetDemoOrganizationData = async () => {
+    if (!isDemoEnvironmentEnabled()) {
+        const error = new Error('Demo organization reset is disabled in production');
+        error.statusCode = 403;
+        throw error;
+    }
     const org = await Organization.findOne({ slug: DEMO_ORG_SLUG });
     if (org) {
         await Promise.all([

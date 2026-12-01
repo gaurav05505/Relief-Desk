@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { corsOptions } from './config/cors.config.js';
 import authRoutes from './routes/auth.routes.js';
 import messageRoutes from './routes/message.routes.js';
 import volunteerRoutes from './routes/volunteer.routes.js';
@@ -14,7 +15,8 @@ import { errorHandler } from './middleware/error.middleware.js';
 
 const app = express();
 
-app.use(cors());
+app.set('trust proxy', 1);
+app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(attachRequestContext);

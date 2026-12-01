@@ -380,15 +380,16 @@ const runTests = async () => {
         const realOrgExists = await Organization.findById(realOrgId).lean();
         assert.ok(realOrgExists, 'Real organization must remain untouched after demo reset');
 
-        // 5. Production safety guard blocks demo endpoints unless ENABLE_DEMO_SIMULATION=true
+        // 5. Production safety guard strictly disables demo endpoints even if ENABLE_DEMO_SIMULATION=true
         const prevNodeEnv = process.env.NODE_ENV;
         const prevEnable = process.env.ENABLE_DEMO_SIMULATION;
         process.env.NODE_ENV = 'production';
-        delete process.env.ENABLE_DEMO_SIMULATION;
+        process.env.ENABLE_DEMO_SIMULATION = 'true';
         const prodBlocked = await reqJson('/api/demo/status', 'GET', undefined, demoToken);
         assert.equal(prodBlocked.status, 403);
         process.env.NODE_ENV = prevNodeEnv;
         if (prevEnable !== undefined) process.env.ENABLE_DEMO_SIMULATION = prevEnable;
+        else delete process.env.ENABLE_DEMO_SIMULATION;
 
         console.log('PASS 2: Pause/Resume/Reset, Real Org isolation & Production safety guard');
         console.log('\nALL LIVE DEMO SIMULATION TESTS PASSED');

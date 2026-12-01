@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
+import { isOriginAllowed, socketCorsOptions } from '../config/cors.config.js';
 import Notification from '../models/Notification.model.js';
 import User from '../models/User.model.js';
 import Volunteer from '../models/Volunteer.model.js';
@@ -111,9 +112,23 @@ export const initSocketServer = (httpServer, options = {}) => {
     }
 
     const io = new Server(httpServer, {
-        cors: {
-            origin: options.corsOrigin || '*',
-            methods: ['GET', 'POST', 'PATCH'],
+        cors: options.corsOrigin
+            ? {
+                  origin: options.corsOrigin,
+                  methods: socketCorsOptions.methods,
+                  allowedHeaders: socketCorsOptions.allowedHeaders,
+                  credentials: true,
+              }
+            : socketCorsOptions,
+        allowRequest: (req, callback) => {
+            if (options.corsOrigin) {
+                return callback(null, true);
+            }
+            const origin = req.headers?.origin;
+            if (isOriginAllowed(origin)) {
+                return callback(null, true);
+            }
+            return callback('Origin not allowed by CORS', false);
         },
         ...options.socketOptions,
     });
